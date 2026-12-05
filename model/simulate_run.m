@@ -1,9 +1,15 @@
 function out = simulate_run(p, run)
 % simulate_run  One reverse from start to end. Inputs: p, run struct (x0, y0 of the
-%   rear corner nearest the wall, psi, gamma, v0, L, events). Output: struct out
-%   with the logged time history, event log and end reason.
+%   rear corner nearest the wall, psi, gamma, v0, L, events, optional sensors).
+%   Output: struct out with the logged time history, event log and end reason.
 %   run.events(i) has fields: type ('caution'|'stop'), trigger ('t'|'x'|'rear_gap'),
 %   value. An event fires once, at the first step where its condition is true.
+%   run.sensors (default false): when true, the wall rangers are read every step
+%   (100 Hz) and the LiDAR every p.sim.lid_every steps (10 Hz). Readings are only
+%   logged here; nothing feeds back to the driver until the monitor exists.
+
+if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
+bay = bay_geometry(p);
 
 state = struct('x', run.x0, 'y', run.y0, 'psi', run.psi, 'gamma', run.gamma);
 drv = driver_model('init', p, run.v0);
@@ -11,9 +17,10 @@ ev = run.events;
 fired = false(1, numel(ev));
 
 nmax = round(p.sim.t_max / p.sim.dt) + 1;
-lg = new_log(nmax);
+lg = new_log(nmax, p.rng.n);
+sl = new_scan_log(run.sensors, nmax, p);
 k = 1;
-lg = log_step(lg, k, 0, state, drv, run.L, p);
+[lg, sl] = log_step(lg, sl, k, 0, state, drv, run, bay, p);
 out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
 
 while true
@@ -25,10 +32,11 @@ while true
     [drv, ds] = driver_model('step', p, drv, name);
     state = truck_kinematics(state, ds, p);
     k = k + 1;
-    lg = log_step(lg, k, (k - 1) * p.sim.dt, state, drv, run.L, p);
+    [lg, sl] = log_step(lg, sl, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
 end
 
 out.log = trim_log(lg, k);
+out.scans = trim_scans(sl);
 out.reason = reason;
 out.contact = strcmp(reason, 'contact');
 out.run = run;
@@ -39,22 +47,47 @@ out.aligned = g_end.aligned;            % both rear corners within platform widt
 end
 
 
-function lg = new_log(n)
+function lg = new_log(n, n_rng)
 % Preallocate the time history.
-z = zeros(n, 1);
+z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
-            'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z);
+            'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
+            'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng));
 end
 
 
-function lg = log_step(lg, k, t, state, drv, L, p)
-% Store one row: time, rear corner position, angles, speed, phase, true gaps.
-g = container_geometry(state, L, p);
+function sl = new_scan_log(on, nmax, p)
+% Preallocate the LiDAR scan store (ranges kept as single to save memory).
+sl.on = on;  sl.n = 0;
+if ~on, return; end
+ns = floor((nmax - 1) / p.sim.lid_every) + 1;
+sl.t = zeros(ns, 1);  sl.k = zeros(ns, 1);
+sl.range = NaN(ns, p.lid.points_per_scan, 'single');
+sl.angle = (0:p.lid.points_per_scan-1) * (2 * pi / p.lid.points_per_scan);
+end
+
+
+function [lg, sl] = log_step(lg, sl, k, t, state, drv, run, bay, p)
+% Store one row: time, rear corner position, angles, speed, phase, true gaps,
+% and (when sensors are on) the sensor readings for this step.
+g = container_geometry(state, run.L, p);
 lg.t(k) = t;            lg.x(k) = state.x;       lg.y(k) = state.y;
 lg.psi(k) = state.psi;  lg.gamma(k) = state.gamma;
 lg.v(k) = drv.v;        lg.phase(k) = drv.phase;
 lg.rear_gap(k) = g.rear_gap;   lg.lat_gap(k) = g.lat_gap;
 lg.align_offset(k) = g.align_offset;
+lg.lat_gap_rng(k, :) = g.lat_gap_rng;
+
+if ~sl.on, return; end
+rd = ranger_model(g, bay, p);
+lg.rng_range(k, :) = rd.range;
+lg.rng_valid(k, :) = rd.valid;
+if mod(k - 1, p.sim.lid_every) == 0          % LiDAR scan on every 10th step
+    sc = lidar_model(g, bay, p);
+    sl.n = sl.n + 1;
+    sl.t(sl.n) = t;  sl.k(sl.n) = k;
+    sl.range(sl.n, :) = single(sc.range);
+end
 end
 
 
@@ -62,8 +95,16 @@ function lg = trim_log(lg, k)
 % Drop unused preallocated rows.
 fn = fieldnames(lg);
 for i = 1:numel(fn)
-    lg.(fn{i}) = lg.(fn{i})(1:k);
+    lg.(fn{i}) = lg.(fn{i})(1:k, :);
 end
+end
+
+
+function sc = trim_scans(sl)
+% Scan store without unused rows ([] when sensors are off).
+if ~sl.on, sc = []; return; end
+sc = struct('t', sl.t(1:sl.n), 'k', sl.k(1:sl.n), ...
+            'angle', sl.angle, 'range', sl.range(1:sl.n, :));
 end
 
 

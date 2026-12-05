@@ -5,7 +5,8 @@
 clear; clc;
 here = fileparts(mfilename('fullpath'));
 root = fileparts(here);
-addpath(root, fullfile(root, 'model'), fullfile(root, 'analysis'));
+addpath(root, fullfile(root, 'parameters'), fullfile(root, 'model'), ...
+        fullfile(root, 'sensors'), fullfile(root, 'analysis'));
 p = default_params();
 tol = p.val.tol;
 

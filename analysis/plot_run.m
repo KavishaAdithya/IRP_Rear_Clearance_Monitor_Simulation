@@ -56,6 +56,7 @@ plot([x_min bay.wall_x(2)], bay.wall_y, 'k-', 'LineWidth', 3);
 plot([x1 x1], [y0 y1], 'k-', 'LineWidth', 2);
 plot([x1 bay.wall_x(2)], bay.platform_y_centre * [1 1], 'm--', 'LineWidth', 1);
 plot(bay.rng_x, bay.rng_y, 'ks', 'MarkerFaceColor', 'y', 'MarkerSize', 7);
+plot(bay.lid_x, bay.lid_y, 'kd', 'MarkerFaceColor', 'c', 'MarkerSize', 8);   % NaN draws nothing
 text(0.5 * (x_min + x1), 0.5 * (y0 + y1), 'platform', ...
      'HorizontalAlignment', 'center', 'Rotation', 90);
 end
@@ -84,7 +85,7 @@ end
 
 function legend_entries()
 % Legend in drawing order (first object is the platform fill).
-legend({'platform (2.74 m wide)', 'wall', 'platform face', 'platform centreline', 'rangers L1-L4', ...
+legend({'platform (2.74 m wide)', 'wall', 'platform face', 'platform centreline', 'rangers L1-L4', 'LiDAR post', ...
         'lat caution', 'lat stop', 'rear caution', 'rear stop', ...
         'container at start', 'container at end', 'rear-corner path (near side)'}, ...
        'Location', 'eastoutside');

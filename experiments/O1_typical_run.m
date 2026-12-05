@@ -5,7 +5,8 @@
 clear; clc;
 here = fileparts(mfilename('fullpath'));
 root = fileparts(here);
-addpath(root, fullfile(root, 'model'), fullfile(root, 'analysis'));
+addpath(root, fullfile(root, 'parameters'), fullfile(root, 'model'), ...
+        fullfile(root, 'sensors'), fullfile(root, 'analysis'));
 p = default_params();
 
 % Run inputs for this test case (angles and event points are run inputs, not
@@ -20,23 +21,27 @@ run.events = struct('type',    {'caution', 'stop'}, ...
                     'trigger', {'x',       'rear_gap'}, ...
                     'value',   {x_caution, p.thr.rear_stop});
 
-% Width-wise docking: choose y0 so the container ends centred on the platform.
+% Width-wise docking: choose y0 so the container ends centered on the platform.
 run = align_start_y0(p, run);
 out = simulate_run(p, run);
 
 ph = driver_model('phases', p);
 fprintf('Typical run: f = %.4f, end = %s at t = %.2f s\n', out.f, out.reason, out.log.t(end));
 fprintf('  start y0 (back-solved for alignment) = %.3f m\n', run.y0);
+
 for i = 1:numel(out.event_log)
     e = out.event_log(i);
     fprintf('  %-7s event at t = %5.2f s, x = %6.3f m, rear gap = %6.3f m\n', ...
             e.type, e.t, e.x, e.rear_gap);
 end
+
 fprintf('  final: rear gap = %.3f m, lateral gap = %.3f m, phase = %s\n', ...
         out.log.rear_gap(end), out.log.lat_gap(end), ph.names{out.log.phase(end)});
 yes_no = {'NO', 'YES'};
+
 fprintf('  width-wise alignment: offset = %+.4f m (clearance +/-%.3f m), within platform = %s\n', ...
         out.log.align_offset(end), p.dock.clearance, yes_no{out.aligned + 1});
+
 if out.log.lat_gap(end) < p.thr.lat_stop
     fprintf(['  NOTE: aligned lateral gap %.3f m is inside the %.2f m lateral-stop zone; ' ...
              'the monitor would show lateral stop at a correct dock.\n'], ...

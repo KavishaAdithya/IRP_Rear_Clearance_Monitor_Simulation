@@ -141,8 +141,9 @@ p.rng.signal_floor   = NaN;          % -   Table 16 / App. A "still to be set"
 
 p.lid.z              = 2.0;          
 p.lid.x              = p.site.platform_x;  %    on platform face. ASSUMPTION A3
-p.lid.y              = NaN;                %    lateral post position. ASSUMPTION A4 (open:
-                                           %     read from CA2 Figure 02/03 before O5)
+p.lid.y              = 0.30;               %    lateral post position, near the wall corner
+                                           %     of the platform. ASSUMPTION A4 (approximate,
+                                           %     read from CA2 Figure 02/03; confirm before O5)
 p.lid.rate           = 10;           
 p.lid.rate_tol       = 0.10;         
 p.lid.accuracy       = 0.03;         
@@ -158,6 +159,8 @@ p.lid.points_per_scan  = 3200;
 p.lid.ang_res_deg      = 360 / p.lid.points_per_scan; 
 
 p.sens.reflectivity_range = [0.10, 0.90];
+p.sens.perfect            = true;    % Build step 3: zero-noise sensors, no range limits.
+                                     % Step 4 sets this false to add the error models.
 
 
 %  7. PROCESSING 
@@ -254,7 +257,7 @@ p.assumptions = {
  'A1', 'thr.rear_caution_sweep step',  '0.25 m',  'Step size for the 4.0-5.5 m sweep; not in CA2.';
  'A2', 'rng.signal_floor',             'NaN',     'Open: set from TF-Luna datasheet curve, then sweep (Guide §9 #7).';
  'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line.';
- 'A4', 'lid.y',                        'NaN',     'Open: lateral post position, read from CA2 Fig. 02/03.';
+ 'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate).';
  'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window.';
  'A7', 'sim.t_max',                    '120 s',   'Run-time guard only; does not affect results.';
  'A8', 'runs.seed_base',               '4301',    'Arbitrary fixed seed for reproducibility.';
@@ -295,4 +298,6 @@ assert(abs(p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var - p.lid.wor
 assert(p.proc.rng_avg_N / p.rng.rate <= 0.040 + 1e-9, 'Ranger averaging exceeds 40 ms.');
 assert(all(diff(p.rng.x) > 0), 'Ranger x positions must increase.');
 assert(p.dock.clearance > 0, 'Container is wider than the platform; width-wise docking impossible.');
+assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
+    'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end

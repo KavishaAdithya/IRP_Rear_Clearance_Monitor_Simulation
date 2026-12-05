@@ -25,6 +25,22 @@ g.rear_gap = min(g.rear_near(1), g.rear_far(1)) - p.site.platform_x;
 % True lateral gap: closest point of the outline to the wall.
 g.lat_gap = min(g.outline(:, 2)) - p.site.wall_y;
 
+% True lateral gap at each wall ranger x position: lowest y of the container
+% outline at x = x_i (straight-line interpolation along each edge that spans
+% x_i), minus the wall y. Usually the near side; for a few cm the slanted rear
+% face when yawed. NaN where the ranger is not beside the container. This is the
+% ground truth for the rangers; ranger_model.m finds the point by ray casting.
+xr = p.rng.x(:)';
+g.lat_gap_rng = NaN(size(xr));
+for e = 1:4
+    a = g.outline(e, :);  b = g.outline(e + 1, :);
+    if abs(b(1) - a(1)) < 1e-12, continue; end      % edge parallel to the beam
+    s = (xr - a(1)) / (b(1) - a(1));
+    on = s >= 0 & s <= 1;
+    y = a(2) + s * (b(2) - a(2)) - p.site.wall_y;
+    g.lat_gap_rng(on) = min(g.lat_gap_rng(on), y(on));   % min ignores NaN
+end
+
 % Width-wise alignment with the platform: offset of the rear-face centre from
 % the platform centreline (+ = towards the bay), and whether both rear corners
 % lie within the platform width.
