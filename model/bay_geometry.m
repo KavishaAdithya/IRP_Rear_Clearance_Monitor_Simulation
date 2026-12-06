@@ -12,6 +12,13 @@ bay.platform_x = p.site.platform_x;
 % Platform width runs across the bay (y). The truck docks centred on it.
 bay.platform_y_range  = p.site.platform_y_range;
 bay.platform_y_centre = p.site.platform_y_centre;
+bay.platform_height   = p.site.platform_height;
+
+% Building (site inspection): the wall continues behind the platform face to
+% x = building_x_back, where a back face closes the platform. Used by the
+% realistic LiDAR scene only; wall_x above stays the bay wall for plots.
+bay.bldg_x_back = p.site.building_x_back;
+bay.bldg_refl   = p.site.building_reflectivity;
 
 % Wall-mounted rangers L1..L4 (all on the wall line).
 bay.rng_x = p.rng.x(:)';

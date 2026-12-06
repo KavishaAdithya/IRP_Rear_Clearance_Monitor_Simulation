@@ -28,6 +28,12 @@ p.site.platform_y_near   = p.site.wall_y;   % platform near edge on wall line. A
 p.site.platform_y_range  = p.site.platform_y_near + [0, p.site.platform_width];
 p.site.platform_y_centre = mean(p.site.platform_y_range);
 
+% Building outline (site inspection, 2026-12-05). The wall is part of the
+% building. It continues behind the platform face to x = -2.74 m, where a
+% building face closes the back of the platform (y = 0 to 2.74 m).
+p.site.building_x_back       = -2.74;   % site inspection
+p.site.building_reflectivity = 0.10;    % CA2 worst datasheet point (10 %): conservative, no new number
+
 
 
 %  2. VEHICLE AND CONTAINER PARAMETERS
@@ -133,13 +139,21 @@ p.rng.beam_deg       = 2;            % full beam angle
 p.rng.beam           = deg2rad(p.rng.beam_deg);
 p.rng.needed_reach   = 1.7;     
 
-p.rng.signal_floor   = NaN;          % -   Table 16 / App. A "still to be set"
-                                     %     Guide §9 decision 7: set from datasheet
-                                     %     curve and sweep. ASSUMPTION A2 (open)
+p.rng.range_max_90   = 8.0;          % datasheet point at 90 % (consistency check only)
+p.rng.res_step       = 2 * p.rng.resolution_err;   % 1 cm output step (+/-0.5 cm, Table 12)
+p.rng.n_beam_rays    = 5;            % rays across the 2 deg beam. ASSUMPTION A11 (numerical)
+p.rng.clamp_min      = true;         % below range_min: report range_min, still valid
+                                     %   (design decision 2026-12-05; lateral stop at 0.5 m is already on)
+
+% Return-signal model (both sensors): A = rho * cos(inc) / r^2 * k_env. The floor is
+% the signal of a 10 % target at the CA2 reach, so reach(rho) = r_ref * sqrt(rho / 0.10).
+% Guide §9 decision 7 / A2: floor derived from the datasheet point; swept later.
+p.rng.refl_ref       = 0.10;
+p.rng.signal_floor   = p.rng.refl_ref / p.rng.range_max^2;     % 1/m^2
 
 % 6b. Slamtec RPLIDAR S3 (platform post) 
 
-p.lid.z              = 2.0;          
+p.lid.z              = 2.0;          % above ground (confirmed on site)
 p.lid.x              = p.site.platform_x;  %    on platform face. ASSUMPTION A3
 p.lid.y              = 0.30;               %    lateral post position, near the wall corner
                                            %     of the platform. ASSUMPTION A4 (approximate,
@@ -157,10 +171,16 @@ p.lid.min_reflectivity = 0.12;       % paint >= 12 % for 16.3 m reach
 p.lid.min_valid_points = 1000;      
 p.lid.points_per_scan  = 3200;       
 p.lid.ang_res_deg      = 360 / p.lid.points_per_scan; 
+p.lid.sample_rate      = p.lid.points_per_scan * p.lid.rate;   % 32,000 samples/s
+p.lid.res_step         = 2 * p.lid.resolution_err;             % 1 cm output step
+p.lid.refl_ref         = 0.10;
+p.lid.signal_floor     = p.lid.refl_ref / p.lid.range_at_10pct^2;  % 1/m^2 (A2, derived)
 
 p.sens.reflectivity_range = [0.10, 0.90];
 p.sens.perfect            = true;    % Build step 3: zero-noise sensors, no range limits.
                                      % Step 4 sets this false to add the error models.
+p.sens.lidar_rotating     = true;    % realistic LiDAR: 360 deg swept over one scan period
+                                     % (false = instant scan every lid_every steps)
 
 
 %  7. PROCESSING 
@@ -251,11 +271,22 @@ p.val.tol               = 0.002;
 
 
 
+%  11b. ENVIRONMENT HOOK (O8, not built yet)
+%  The Table 12 terms use 9 cm (ranger) and 6 cm (LiDAR) of the 15 cm R3 limit.
+%  The rest is kept in reserve for environment effects (rain, fog, night, multipath).
+p.env.k_env       = 1.0;    % signal factor (1 = clear conditions)
+p.env.sigma_rng   = 0.0;    % extra ranger noise (m)
+p.env.sigma_lid   = 0.0;    % extra LiDAR noise (m)
+p.env.reserve_rng = p.req.R3_tol - p.rng.worst_case_err;   % 6 cm
+p.env.reserve_lid = p.req.R3_tol - p.lid.worst_case_err;   % 9 cm
+
+
+
 %  12. ASSUMPTIONS LOG (values above that are not in CA2)
 
 p.assumptions = {
  'A1', 'thr.rear_caution_sweep step',  '0.25 m',  'Step size for the 4.0-5.5 m sweep; not in CA2.';
- 'A2', 'rng.signal_floor',             'NaN',     'Open: set from TF-Luna datasheet curve, then sweep (Guide §9 #7).';
+ 'A2', 'rng/lid.signal_floor',         'derived', 'Closed: floor = signal of a 10 % target at 2.5 m (TF-Luna) / 15 m (S3), A = rho cos(inc)/r^2. Swept later (Guide §9 #7).';
  'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line.';
  'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate).';
  'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window.';
@@ -263,6 +294,15 @@ p.assumptions = {
  'A8', 'runs.seed_base',               '4301',    'Arbitrary fixed seed for reproducibility.';
  'A9', 'run.y0',                       '2.0 m',   'Start lateral gap for O1 validation runs (test input only). Typical run back-solves y0 for width-wise alignment.';
  'A10','site.platform_y_near',         '0 m',     'Platform (2.74 m wide) taken to start at the wall line, spanning y = 0-2.74 m.';
+ 'A11','rng.n_beam_rays',              '5',       'Rays across the 2 deg TF-Luna beam (numerical; 5 vs 9 checked in S4).';
+};
+
+% Site facts and design decisions (not assumptions). Record in the CA4 report.
+p.decisions = {
+ 'D1', 'Platform and building exist; building wall continues to x = -2.74 m with a back face there (site inspection).';
+ 'D2', 'LiDAR height 2.0 m is above ground (site).';
+ 'D3', 'TF-Luna below 0.2 m: reading clamped at 0.2 m and kept valid, no degraded (lateral stop already on).';
+ 'D4', 'Sensor errors limited to CA2 Table 12 terms; no mounting tolerance or drift. R3 reserve (6 cm ranger, 9 cm LiDAR) kept for environment effects (O8).';
 };
 
 
@@ -298,6 +338,17 @@ assert(abs(p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var - p.lid.wor
 assert(p.proc.rng_avg_N / p.rng.rate <= 0.040 + 1e-9, 'Ranger averaging exceeds 40 ms.');
 assert(all(diff(p.rng.x) > 0), 'Ranger x positions must increase.');
 assert(p.dock.clearance > 0, 'Container is wider than the platform; width-wise docking impossible.');
+% Step 4 sensor-model consistency.
+assert(abs(p.rng.res_step - 2 * p.rng.resolution_err) < 1e-12 && abs(p.lid.res_step - 2 * p.lid.resolution_err) < 1e-12, ...
+    'Output step is not twice the resolution error.');
+assert(abs(p.lid.sample_rate / p.lid.rate - p.lid.points_per_scan) < 1e-9, 'LiDAR sample rate inconsistent.');
+reach = @(rref, rho) rref * sqrt(rho / 0.10);
+assert(p.rng.range_max >= p.rng.needed_reach, 'TF-Luna reach at 10 %% below needed reach.');
+assert(reach(p.lid.range_at_10pct, p.lid.min_reflectivity) >= p.lid.needed_reach, ...
+    'LiDAR reach at %.0f %% paint (%.2f m) below needed %.1f m.', 100 * p.lid.min_reflectivity, ...
+    reach(p.lid.range_at_10pct, p.lid.min_reflectivity), p.lid.needed_reach);
+assert(reach(p.rng.range_max, 0.90) <= p.rng.range_max_90, 'TF-Luna model reach at 90 %% exceeds the datasheet.');
+assert(p.env.reserve_rng >= 0 && p.env.reserve_lid >= 0, 'Table 12 worst case exceeds the R3 tolerance.');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end
