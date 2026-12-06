@@ -148,6 +148,21 @@ p.rng.sig_ref        = p.rng.refl_ref / p.rng.range_max^2;   % ... at 2.5 m [1/m
 p.rng.n_beam_rays    = 5;            % rays across the 2 deg beam. ASSUMPTION A11
 p.rng.clamp_min      = true;         % below 0.2 m: report 0.2 m, keep valid (decision D3)
 
+% Step 4b: error terms. Each run draws the fixed terms once (sensor_realisation);
+% the random error is drawn every frame. The sum must stay within R3 (15 cm).
+p.rng.quant          = 0.01;         % output step: whole cm (manual Table 1, 9-byte/cm format)
+                                     %   rounding error <= quant/2 = resolution_err (Table 12)
+p.rng.noise_trunc    = p.rng.accuracy;  % random error N(0, sigma) cut at +-6 cm: the datasheet
+                                     %   accuracy bounds it (Guide §3A C). ASSUMPTION A16
+p.rng.mount_tol      = 0.010;        % sensor face vs wall line, uniform +-1 cm, per ranger. ASSUMPTION A13
+p.rng.aim_tol_deg    = 2;            % beam aim in plan, uniform +-2 deg, per ranger.   ASSUMPTION A14
+p.rng.drift_tol      = 0.010;        % temperature drift, uniform +-1 cm, per ranger.   ASSUMPTION A15
+                                     %   (manual gives no drift figure; -10 to 60 C rated)
+% Surface variation (Table 12, +-2.5 cm) is drawn once per ranger per run, i.e. it
+% acts as a bias that averaging cannot remove. ASSUMPTION A17
+p.rng.worst_case_err_ca4 = p.rng.accuracy + p.rng.resolution_err + p.rng.surface_var ...
+                         + p.rng.mount_tol + p.rng.drift_tol;      % 11 cm (aim adds ~1 mm)
+
 % 6b. Slamtec RPLIDAR S3 (platform post) 
 
 p.lid.z              = 2.0;          
@@ -282,6 +297,12 @@ p.assumptions = {
  'A10','site.platform_y_near',         '0 m',     'Platform (2.74 m wide) taken to start at the wall line, spanning y = 0-2.74 m.';
  'A11','rng.n_beam_rays',              '5',       'Rays spread evenly across the 2 deg beam, equal weight (real spot is brighter in the centre). 5 vs 9 checked in S4a.';
  'A12','return signal model',          'Lambertian', 'Signal ~ rho cos(inc) / r^2 (diffuse paint). Not valid near the 0.2 m dead zone; overexposure (Amp = 65535) not modelled.';
+ 'A13','rng.mount_tol',                '+-1 cm',  'Ranger face vs wall line; uniform, per ranger, fixed per run. Tape-measure install. Not in CA2 (§6.4 "to be included").';
+ 'A14','rng.aim_tol_deg',              '+-2 deg', 'Bracket aim error in plan; uniform, per ranger, fixed per run. Adds ~1 mm at 1.7 m.';
+ 'A15','rng.drift_tol',                '+-1 cm',  'Temperature drift; uniform, per ranger, fixed per run. TF-Luna manual gives no figure. Not in CA2.';
+ 'A16','rng.noise_trunc',              '+-6 cm',  'Random error N(0, 3 cm) truncated at the datasheet accuracy (redrawn if outside). sigma kept at 3 cm at all Amp (manual Table 2: 3 cm at Amp 100, less above), so conservative.';
+ 'A17','surface variation model',      'per-run bias', 'Table 12 +-2.5 cm drawn once per ranger per run (uniform). No corrugation pitch data, so no position-dependent profile; a bias is the worse case for N = 4 averaging.';
+ 'A18','sr.paint_refl (random runs)', '12-90 %', 'Container paint uniform between the LiDAR minimum (12 %, §6.5) and the datasheet white point (90 %). Darker paint is an O8 stress case.';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -330,6 +351,10 @@ reach = @(rho) p.rng.range_max * sqrt(rho / p.rng.refl_ref);
 assert(reach(p.rng.refl_ref) >= p.rng.needed_reach, 'TF-Luna reach at 10 %% is below the needed 1.7 m.');
 assert(reach(0.90) <= p.rng.dist_limit_max, 'TF-Luna model reach at 90 %% exceeds the datasheet 8 m.');
 assert(p.rng.n_beam_rays >= 1 && mod(p.rng.n_beam_rays, 1) == 0, 'n_beam_rays must be a positive integer.');
+% Step 4b: the 1 cm output step gives the Table 12 resolution error, and the
+% CA4 worst case (Table 12 terms + mounting + drift) must stay within R3.
+assert(abs(p.rng.quant / 2 - p.rng.resolution_err) < 1e-12, 'Ranger quant/2 ~= Table 12 resolution error.');
+assert(p.rng.worst_case_err_ca4 <= p.req.R3_tol, 'Ranger CA4 worst-case error exceeds R3 (15 cm).');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end

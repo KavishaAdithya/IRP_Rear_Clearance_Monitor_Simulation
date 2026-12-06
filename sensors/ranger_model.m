@@ -33,7 +33,7 @@ if p.sens.rng_perfect
     return;
 end
 
-% ---- Step 4a: beam width, return signal, range window (no noise yet) ----
+% ---- Steps 4a + 4b: beam, return signal, range window, then error terms ----
 % The 2 deg beam is a cone, so the spot has a size (3.5 cm at 1 m, manual
 % Table 4). We trace K rays evenly across it. Each ray stands for 1/K of the
 % light in the spot.
@@ -43,7 +43,7 @@ if K == 1
 else
     a = linspace(-p.rng.beam / 2, p.rng.beam / 2, K)';
 end
-dirs = [sin(a), cos(a)];                 % angle measured from +y (straight out)
+% (angle measured from +y, i.e. straight out from the wall)
 
 % Unit normal of every segment, for the incidence angle.
 e = segs(:, 3:4) - segs(:, 1:2);
@@ -51,6 +51,8 @@ nrm = [-e(:, 2), e(:, 1)] ./ sqrt(sum(e.^2, 2));
 
 for i = 1:n
     o = [bay.rng_x(i), bay.rng_y(i)];
+    ai = a + sr.rng_aim(i);              % step 4b: bracket aim error turns the whole beam
+    dirs = [sin(ai), cos(ai)];
     [r, id] = ray_cast(o, dirs, segs);
     hit = id > 0;
     hit(hit) = is_cont(id(hit));         % only the container returns light here
@@ -75,17 +77,36 @@ for i = 1:n
     % gives a value between them (manual §3.4, Figure 2). Signal-weighted mean.
     r0 = sum(s(hit) .* r(hit)) / sum(s(hit));
 
-    if r0 < p.rng.range_min && p.rng.clamp_min
+    % ---- Step 4b: error terms (all zero in a 'nominal' realisation) ----
+    % Fixed for the run: mounting offset (a face set 1 cm behind the wall line
+    % reads 1 cm long), drift, and the surface offset of the container side.
+    r_meas = r0 + sr.rng_mount(i) + sr.rng_drift(i) + sr.rng_surface(i);
+    if sr.rng_errors_on
+        % New every frame: random error N(0, 3 cm), redrawn until inside the
+        % +-6 cm datasheet accuracy (a truncated normal; clipping would pile
+        % the cut-off probability up at exactly +-6 cm).
+        e_rand = p.rng.sigma * randn;
+        while abs(e_rand) > p.rng.noise_trunc
+            e_rand = p.rng.sigma * randn;
+        end
+        r_meas = r_meas + e_rand;
+    end
+
+    % The sensor applies its own distance limit to what it measured, not to
+    % the truth, so the clamp decision uses r_meas.
+    if r_meas < p.rng.range_min && p.rng.clamp_min
         rd.range(i) = p.rng.range_min;   % decision D3: reads 0.2 m, stays valid
         rd.status(i) = ST_CLAMP;
-    elseif r0 < p.rng.range_min
+    elseif r_meas < p.rng.range_min
         rd.status(i) = ST_WEAK;          % dead zone without clamping: unreliable
     else
-        rd.range(i) = r0;
+        if sr.rng_errors_on
+            % Output in whole cm (9-byte/cm format): rounding error <= 0.5 cm.
+            r_meas = p.rng.quant * round(r_meas / p.rng.quant);
+        end
+        rd.range(i) = r_meas;
         rd.status(i) = ST_OK;
     end
-    % STEP 4b adds here: random error, surface variation, 1 cm resolution,
-    % mounting offset and drift.
 end
 
 rd.valid = rd.status == ST_OK | rd.status == ST_CLAMP;
