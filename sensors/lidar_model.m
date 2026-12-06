@@ -15,13 +15,13 @@ segs = scene_segments(g, bay);
 r = ray_cast(o, dirs, segs);          % step 3: no reach limit
 sc.range = r';
 
-if ~p.sens.perfect
-    % STEP 4: add the error models here (not in step 3):
+if ~p.sens.lid_perfect
+    % STEP 4c/4d: add the error models here (not in step 3):
     %   - reach: p.lid.range_at_10pct = 15 m, 16.3 m needs paint >= 12 % (p.lid.min_reflectivity)
     %   - random error N(0, p.lid.sigma = 2.0 cm), bounded by p.lid.accuracy
     %   - resolution and surface variation (Table 12)
     %   - scan-rate jitter (p.lid.rate_tol) and timing phase
-    error('lidar_model: realistic sensor errors are not implemented yet (build step 4).');
+    error('lidar_model: realistic sensor errors are not implemented yet (build steps 4c-4d).');
 end
 
 sc.valid = ~isnan(sc.range);

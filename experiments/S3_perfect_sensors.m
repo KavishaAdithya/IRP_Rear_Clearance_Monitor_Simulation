@@ -11,7 +11,7 @@ root = fileparts(here);
 addpath(root, fullfile(root, 'parameters'), fullfile(root, 'model'), ...
         fullfile(root, 'sensors'), fullfile(root, 'analysis'));
 p = default_params();
-assert(p.sens.perfect, 'Step 3 needs p.sens.perfect = true.');
+assert(p.sens.rng_perfect && p.sens.lid_perfect, 'Step 3 needs both perfect-sensor flags true.');
 bay = bay_geometry(p);
 
 tol_rng = 1e-9;    % rangers: exact up to round-off [m]

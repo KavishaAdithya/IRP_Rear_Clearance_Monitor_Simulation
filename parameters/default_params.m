@@ -133,9 +133,20 @@ p.rng.beam_deg       = 2;            % full beam angle
 p.rng.beam           = deg2rad(p.rng.beam_deg);
 p.rng.needed_reach   = 1.7;     
 
-p.rng.signal_floor   = NaN;          % -   Table 16 / App. A "still to be set"
-                                     %     Guide §9 decision 7: set from datasheet
-                                     %     curve and sweep. ASSUMPTION A2 (open)
+p.rng.dist_limit_max = 8.0;          % operating range at 90 % (TF-Luna manual Table 1)
+
+% Return signal (TF-Luna manual §3.3, §6.4, §6.8). The sensor reports a signal
+% strength "Amp" with every frame; a distance is unreliable when Amp < 100, and
+% the sensor then outputs a dummy distance. We model
+%     Amp = amp_floor * (rho * cos(inc) / r^2) / sig_ref
+% so a 10 % target at 2.5 m gives exactly Amp = 100 (the datasheet reach point).
+% Reach then grows with sqrt(rho): 2.5 m at 10 %, 7.5 m at 90 % (datasheet: 8 m).
+% Guide §9 decision 7 / ASSUMPTION A2 (closed, swept later).
+p.rng.amp_floor      = 100;          % datasheet Amp threshold (manual §6.8)
+p.rng.refl_ref       = 0.10;         % datasheet reach point: 10 % ...
+p.rng.sig_ref        = p.rng.refl_ref / p.rng.range_max^2;   % ... at 2.5 m [1/m^2]
+p.rng.n_beam_rays    = 5;            % rays across the 2 deg beam. ASSUMPTION A11
+p.rng.clamp_min      = true;         % below 0.2 m: report 0.2 m, keep valid (decision D3)
 
 % 6b. Slamtec RPLIDAR S3 (platform post) 
 
@@ -159,8 +170,14 @@ p.lid.points_per_scan  = 3200;
 p.lid.ang_res_deg      = 360 / p.lid.points_per_scan; 
 
 p.sens.reflectivity_range = [0.10, 0.90];
-p.sens.perfect            = true;    % Build step 3: zero-noise sensors, no range limits.
-                                     % Step 4 sets this false to add the error models.
+% Container paint for deterministic tests: the CA2 lower limit for normal runs
+% (LiDAR needs >= 12 %), i.e. the worst paint the design must handle.
+p.sens.paint_refl_nominal = p.lid.min_reflectivity;
+
+% Perfect (step 3) or realistic (step 4) model, one flag per sensor so each
+% sensor can be built and checked on its own.
+p.sens.rng_perfect        = true;    % TF-Luna: false from step 4a
+p.sens.lid_perfect        = true;    % RPLIDAR: false from step 4c
 
 
 %  7. PROCESSING 
@@ -255,7 +272,7 @@ p.val.tol               = 0.002;
 
 p.assumptions = {
  'A1', 'thr.rear_caution_sweep step',  '0.25 m',  'Step size for the 4.0-5.5 m sweep; not in CA2.';
- 'A2', 'rng.signal_floor',             'NaN',     'Open: set from TF-Luna datasheet curve, then sweep (Guide §9 #7).';
+ 'A2', 'rng.amp_floor / sig_ref',     'Amp 100 at 10 %, 2.5 m', 'Closed: floor = datasheet Amp threshold, placed at the datasheet reach point; signal ~ rho cos(inc)/r^2. Swept later (Guide §9 #7).';
  'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line.';
  'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate).';
  'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window.';
@@ -263,6 +280,16 @@ p.assumptions = {
  'A8', 'runs.seed_base',               '4301',    'Arbitrary fixed seed for reproducibility.';
  'A9', 'run.y0',                       '2.0 m',   'Start lateral gap for O1 validation runs (test input only). Typical run back-solves y0 for width-wise alignment.';
  'A10','site.platform_y_near',         '0 m',     'Platform (2.74 m wide) taken to start at the wall line, spanning y = 0-2.74 m.';
+ 'A11','rng.n_beam_rays',              '5',       'Rays spread evenly across the 2 deg beam, equal weight (real spot is brighter in the centre). 5 vs 9 checked in S4a.';
+ 'A12','return signal model',          'Lambertian', 'Signal ~ rho cos(inc) / r^2 (diffuse paint). Not valid near the 0.2 m dead zone; overexposure (Amp = 65535) not modelled.';
+};
+
+% Site facts and design decisions (not assumptions). Record in the CA4 report.
+p.decisions = {
+ 'D1', 'Building wall continues behind the platform face to x = -2.74 m, closed by a back face (site inspection). Added to the scene in step 4c.';
+ 'D2', 'LiDAR height 2.0 m is above ground (site).';
+ 'D3', 'TF-Luna configured with distance limit min = 20 cm, silence = 0 (manual App. II #17), so a target closer than 0.2 m reads 0.2 m and stays valid. The lateral stop (0.5 m) is already on there.';
+ 'D4', 'Mounting tolerance and drift are modelled as logged new assumptions (step 4b), per Guide §3A and CA2 §6.4.';
 };
 
 
@@ -298,6 +325,11 @@ assert(abs(p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var - p.lid.wor
 assert(p.proc.rng_avg_N / p.rng.rate <= 0.040 + 1e-9, 'Ranger averaging exceeds 40 ms.');
 assert(all(diff(p.rng.x) > 0), 'Ranger x positions must increase.');
 assert(p.dock.clearance > 0, 'Container is wider than the platform; width-wise docking impossible.');
+% Step 4a: the signal model must agree with both datasheet reach points.
+reach = @(rho) p.rng.range_max * sqrt(rho / p.rng.refl_ref);
+assert(reach(p.rng.refl_ref) >= p.rng.needed_reach, 'TF-Luna reach at 10 %% is below the needed 1.7 m.');
+assert(reach(0.90) <= p.rng.dist_limit_max, 'TF-Luna model reach at 90 %% exceeds the datasheet 8 m.');
+assert(p.rng.n_beam_rays >= 1 && mod(p.rng.n_beam_rays, 1) == 0, 'n_beam_rays must be a positive integer.');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end

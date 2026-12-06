@@ -7,8 +7,10 @@ function out = simulate_run(p, run)
 %   run.sensors (default false): when true, the wall rangers are read every step
 %   (100 Hz) and the LiDAR every p.sim.lid_every steps (10 Hz). Readings are only
 %   logged here; nothing feeds back to the driver until the monitor exists.
+%   run.sr (optional): sensor_realisation for this run; default 'nominal'.
 
 if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
+if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
 bay = bay_geometry(p);
 
 state = struct('x', run.x0, 'y', run.y0, 'psi', run.psi, 'gamma', run.gamma);
@@ -52,7 +54,8 @@ function lg = new_log(n, n_rng)
 z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
-            'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng));
+            'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
+            'rng_amp', zr, 'rng_status', zr);
 end
 
 
@@ -79,9 +82,11 @@ lg.align_offset(k) = g.align_offset;
 lg.lat_gap_rng(k, :) = g.lat_gap_rng;
 
 if ~sl.on, return; end
-rd = ranger_model(g, bay, p);
+rd = ranger_model(g, bay, p, run.sr);
 lg.rng_range(k, :) = rd.range;
 lg.rng_valid(k, :) = rd.valid;
+lg.rng_amp(k, :) = rd.amp;
+lg.rng_status(k, :) = rd.status;
 if mod(k - 1, p.sim.lid_every) == 0          % LiDAR scan on every 10th step
     sc = lidar_model(g, bay, p);
     sl.n = sl.n + 1;
