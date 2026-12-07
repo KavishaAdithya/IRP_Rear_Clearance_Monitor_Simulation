@@ -28,6 +28,14 @@ p.site.platform_y_near   = p.site.wall_y;   % platform near edge on wall line. A
 p.site.platform_y_range  = p.site.platform_y_near + [0, p.site.platform_width];
 p.site.platform_y_centre = mean(p.site.platform_y_range);
 
+% Building (decision D1, site inspection). The bay wall is part of the building:
+% it continues behind the platform face to x = -2.74 m, where a building face
+% closes the back of the platform (y = 0 to 2.74 m). Both are full height, so the
+% 2.0 m LiDAR plane meets them. The platform face itself (1.22 m high) is below
+% that plane, so the LiDAR scans over it (H10).
+p.site.building_x_back   = -2.74;    % site inspection (D1)
+p.site.building_refl     = 0.10;     % ASSUMPTION A22: CA2's worst datasheet point
+
 
 
 %  2. VEHICLE AND CONTAINER PARAMETERS
@@ -182,7 +190,26 @@ p.lid.needed_reach   = 16.3;
 p.lid.min_reflectivity = 0.12;       % paint >= 12 % for 16.3 m reach
 p.lid.min_valid_points = 1000;      
 p.lid.points_per_scan  = 3200;       
-p.lid.ang_res_deg      = 360 / p.lid.points_per_scan; 
+p.lid.ang_res_deg      = 360 / p.lid.points_per_scan;   % 0.1125 deg (datasheet, 10 Hz)
+
+% Step 4c: reach, signal and scan timing (S3 datasheet, CA2 §6.5).
+% Same signal model as the ranger: return ~ rho*cos(inc)/r^2, valid when it
+% reaches the value of a 10 % target square-on at 15 m (datasheet point).
+% Reach then grows with sqrt(rho): 16.4 m at 12 %, 39.7 m at 70 % (datasheet 40 m).
+p.lid.range_min      = 0.05;         % datasheet minimum distance
+p.lid.dist_limit_max = 40.0;         % datasheet maximum distance (white target)
+p.lid.refl_ref       = 0.10;         % datasheet reach point: 10 % ...
+p.lid.sig_ref        = p.lid.refl_ref / p.lid.range_at_10pct^2;   % ... at 15 m [1/m^2]
+p.lid.scan_period    = 1 / p.lid.rate;  % 0.1 s, fixed (user decision: no rate jitter)
+% Rotation timing. The core turns clockwise seen from above (datasheet p. 4),
+% so in this frame (angles anticlockwise from +x) the beam angle DECREASES with
+% time. Each scan starts at the sensor's 0 deg direction (start flag).
+p.lid.rot_dir        = -1;           % -1 = clockwise in plan. ASSUMPTION A23
+p.lid.heading0_deg   = 180;          % sensor 0 deg (scan start) points at the building
+                                     % back face (-x), so the scan seam never falls on
+                                     % the container. Decision D5.
+p.lid.n_time_slots   = 10;           % the scan is built from 10 poses, one per 10 ms
+                                     % step (mid-slot). ASSUMPTION A21
 
 p.sens.reflectivity_range = [0.10, 0.90];
 % Container paint for deterministic tests: the CA2 lower limit for normal runs
@@ -288,8 +315,8 @@ p.val.tol               = 0.002;
 p.assumptions = {
  'A1', 'thr.rear_caution_sweep step',  '0.25 m',  'Step size for the 4.0-5.5 m sweep; not in CA2.';
  'A2', 'rng.amp_floor / sig_ref',     'Amp 100 at 10 %, 2.5 m', 'Closed: floor = datasheet Amp threshold, placed at the datasheet reach point; signal ~ rho cos(inc)/r^2. Swept later (Guide §9 #7).';
- 'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line.';
- 'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate).';
+ 'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line. Fixed by decision D6, not swept.';
+ 'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate). Fixed by decision D6, not swept.';
  'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window.';
  'A7', 'sim.t_max',                    '120 s',   'Run-time guard only; does not affect results.';
  'A8', 'runs.seed_base',               '4301',    'Arbitrary fixed seed for reproducibility.';
@@ -303,6 +330,12 @@ p.assumptions = {
  'A16','rng.noise_trunc',              '+-6 cm',  'Random error N(0, 3 cm) truncated at the datasheet accuracy (redrawn if outside). sigma kept at 3 cm at all Amp (manual Table 2: 3 cm at Amp 100, less above), so conservative.';
  'A17','surface variation model',      'per-run bias', 'Table 12 +-2.5 cm drawn once per ranger per run (uniform). No corrugation pitch data, so no position-dependent profile; a bias is the worse case for N = 4 averaging.';
  'A18','sr.paint_refl (random runs)', '12-90 %', 'Container paint uniform between the LiDAR minimum (12 %, §6.5) and the datasheet white point (90 %). Darker paint is an O8 stress case.';
+ 'A19','LiDAR return signal model',    'Lambertian', 'Same as A12: signal ~ rho cos(inc) / r^2, floor at 10 % square-on at 15 m. Gives 39.7 m at 70 % (datasheet 40 m) but 6.7 m at 2 % (datasheet 5 m): optimistic for very dark targets (O8 only).';
+ 'A20','LiDAR beam',                   '1 ray',   'One ray per sample, no beam divergence (datasheet gives no figure). Limitation, not swept.';
+ 'A21','lid.n_time_slots',             '10',      'Each sample is taken from the container pose at its own time in the 100 ms rotation, to the nearest 10 ms slot (mid-slot pose). Residual timing error <= 5 ms = 5.6 mm at 4 km/h.';
+ 'A22','site.building_refl',           '10 %',    'Building wall and back face reflectivity: CA2 worst datasheet point. Conservative (fewest valid points). Checked against 50 % in S4c.';
+ 'A23','lid.rot_dir, ray grid',        'clockwise, exact grid', 'Rotation clockwise seen from above (datasheet: left-handed frame, angle increases clockwise). Rays at exact multiples of 0.1125 deg from +x; a random grid offset is added in 4d.';
+ 'A24','bay contents',                 'empty',   'No pillars, doors, goods or people in the bay. A worker in the gap is an O8 case.';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -311,6 +344,8 @@ p.decisions = {
  'D2', 'LiDAR height 2.0 m is above ground (site).';
  'D3', 'TF-Luna configured with distance limit min = 20 cm, silence = 0 (manual App. II #17), so a target closer than 0.2 m reads 0.2 m and stays valid. The lateral stop (0.5 m) is already on there.';
  'D4', 'Mounting tolerance and drift are modelled as logged new assumptions (step 4b), per Guide §3A and CA2 §6.4.';
+ 'D5', 'LiDAR mounted with its 0 deg (scan start) towards the building back face, so each scan sweeps the container in one pass (25-67 ms into the scan) and the scan seam never splits the container.';
+ 'D6', 'LiDAR post fixed at (x, y) = (0, 0.30) m and scan rate fixed at 10 Hz (user decision, 2026-12-08). Not swept.';
 };
 
 
@@ -355,6 +390,12 @@ assert(p.rng.n_beam_rays >= 1 && mod(p.rng.n_beam_rays, 1) == 0, 'n_beam_rays mu
 % CA4 worst case (Table 12 terms + mounting + drift) must stay within R3.
 assert(abs(p.rng.quant / 2 - p.rng.resolution_err) < 1e-12, 'Ranger quant/2 ~= Table 12 resolution error.');
 assert(p.rng.worst_case_err_ca4 <= p.req.R3_tol, 'Ranger CA4 worst-case error exceeds R3 (15 cm).');
+% Step 4c: the LiDAR signal model must agree with the datasheet and CA2 §6.5.
+reach_l = @(rho) p.lid.range_at_10pct * sqrt(rho / p.lid.refl_ref);
+assert(reach_l(p.lid.min_reflectivity) >= p.lid.needed_reach, 'LiDAR reach at 12 %% is below the needed 16.3 m.');
+assert(abs(reach_l(0.70) - p.lid.dist_limit_max) < 0.05 * p.lid.dist_limit_max, 'LiDAR model reach at 70 %% is not within 5 %% of the datasheet 40 m.');
+assert(abs(p.lid.ang_res_deg - 0.1125) < 1e-12, 'LiDAR angular step is not the datasheet 0.1125 deg.');
+assert(mod(p.lid.scan_period / p.sim.dt, p.lid.n_time_slots) == 0, 'Time slots must align with 10 ms steps.');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end

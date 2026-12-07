@@ -8,9 +8,13 @@ function out = simulate_run(p, run)
 %   (100 Hz) and the LiDAR every p.sim.lid_every steps (10 Hz). Readings are only
 %   logged here; nothing feeds back to the driver until the monitor exists.
 %   run.sr (optional): sensor_realisation for this run; default 'nominal'.
+%   run.lid_phase (optional, realistic LiDAR only): integer 0-9, the step in each
+%   10-step cycle at which a scan is delivered (timing phase, sweep S6). The
+%   first scan is delivered once a full rotation (10 steps) has been logged.
 
 if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
 if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
+if ~isfield(run, 'lid_phase') || isempty(run.lid_phase), run.lid_phase = 0; end
 bay = bay_geometry(p);
 
 state = struct('x', run.x0, 'y', run.y0, 'psi', run.psi, 'gamma', run.gamma);
@@ -67,6 +71,7 @@ ns = floor((nmax - 1) / p.sim.lid_every) + 1;
 sl.t = zeros(ns, 1);  sl.k = zeros(ns, 1);
 sl.range = NaN(ns, p.lid.points_per_scan, 'single');
 sl.angle = (0:p.lid.points_per_scan-1) * (2 * pi / p.lid.points_per_scan);
+sl.t_offset = zeros(1, p.lid.points_per_scan);
 end
 
 
@@ -87,12 +92,36 @@ lg.rng_range(k, :) = rd.range;
 lg.rng_valid(k, :) = rd.valid;
 lg.rng_amp(k, :) = rd.amp;
 lg.rng_status(k, :) = rd.status;
-if mod(k - 1, p.sim.lid_every) == 0          % LiDAR scan on every 10th step
-    sc = lidar_model(g, bay, p);
-    sl.n = sl.n + 1;
-    sl.t(sl.n) = t;  sl.k(sl.n) = k;
-    sl.range(sl.n, :) = single(sc.range);
+m = p.sim.lid_every;                          % 10 steps per scan
+if p.sens.lid_perfect
+    % Step 3: snapshot of the current pose on every 10th step.
+    if mod(k - 1, m) == 0
+        sc = lidar_model(g, bay, p);
+        sl = store_scan(sl, sc, t, k);
+    end
+elseif k > m && mod(k - 1 - run.lid_phase, m) == 0
+    % Step 4c: a scan delivered now was measured over the last 100 ms. Slot j
+    % (10 ms each) uses the pose at its mid-time: the mean of logged rows
+    % k-m+j-1 and k-m+j (straight-line motion within 10 ms).
+    ns = p.lid.n_time_slots;
+    for j = ns:-1:1
+        a = k - m + (j - 1) * m / ns;  b = a + m / ns;
+        st = struct('x', 0.5 * (lg.x(a) + lg.x(b)), 'y', 0.5 * (lg.y(a) + lg.y(b)), ...
+                    'psi', 0.5 * (lg.psi(a) + lg.psi(b)));
+        G(j) = container_geometry(st, run.L, p);
+    end
+    sc = lidar_model(G, bay, p, run.sr);
+    sl = store_scan(sl, sc, t, k);
 end
+end
+
+
+function sl = store_scan(sl, sc, t, k)
+% Append one scan to the store (t = delivery time).
+sl.n = sl.n + 1;
+sl.t(sl.n) = t;  sl.k(sl.n) = k;
+sl.range(sl.n, :) = single(sc.range);
+sl.t_offset = sc.t_offset;
 end
 
 
@@ -109,7 +138,7 @@ function sc = trim_scans(sl)
 % Scan store without unused rows ([] when sensors are off).
 if ~sl.on, sc = []; return; end
 sc = struct('t', sl.t(1:sl.n), 'k', sl.k(1:sl.n), ...
-            'angle', sl.angle, 'range', sl.range(1:sl.n, :));
+            'angle', sl.angle, 'range', sl.range(1:sl.n, :), 't_offset', sl.t_offset);
 end
 
 

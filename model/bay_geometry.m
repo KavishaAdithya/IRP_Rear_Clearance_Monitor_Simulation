@@ -17,7 +17,12 @@ bay.platform_y_centre = p.site.platform_y_centre;
 bay.rng_x = p.rng.x(:)';
 bay.rng_y = p.rng.y * ones(1, p.rng.n);
 
-% LiDAR post (lid.y is still open, so it may be NaN).
+% LiDAR post (fixed at (0, 0.30) m, decision D6).
 bay.lid_x = p.lid.x;
 bay.lid_y = p.lid.y;
+
+% Building (decision D1): the wall continues behind the platform face to
+% x = building_x_back, and a back face closes the platform there.
+bay.bldg_x_back = p.site.building_x_back;
+bay.bldg_refl   = p.site.building_refl;
 end
