@@ -319,7 +319,30 @@ p.val.f                 = 0.125;
 p.val.stop_dist_speeds_kmh = [1, 2, 4];          
 p.val.stop_dist         = [0.647, 1.309, 2.679]; 
 p.val.slowdown_dist     = 2.67;      
-p.val.tol               = 0.002;    
+p.val.tol               = 0.002;
+
+
+%  11b. COVERAGE MAP (O5, build step 4e)
+% A still container is placed at every pose of a grid and the realistic sensor
+% models (nominal: no random error, paint 12 %) report what they see. Coverage
+% is about which samples are valid, and errors never change validity (4b, 4d),
+% so the nominal realisation is enough.
+p.cov.x_r      = 0.05:0.05:p.veh.farthest_corner_x;  % rear near corner x [m], to x_r = 16 m (App. A). Grid: ASSUMPTION A27
+p.cov.yaw_deg  = -p.veh.yaw_max_deg:1:p.veh.yaw_max_deg;  % both signs of psi <= 3 deg (App. C). A27
+% Lateral gap of the container point nearest the wall: docked (0.151), stop
+% (0.5), 1.0 (filler, A27), caution (1.5) and the needed ranger reach (1.7, §6.5).
+p.cov.lat      = [p.dock.clearance, p.thr.lat_stop, 1.0, p.thr.lat_caution, p.rng.needed_reach];
+% A point counts as "seen" if the sensor's sampling error at that point stays
+% inside the R3 margin left after the LiDAR CA4 worst case: 15 - 8 = 7 cm.
+p.cov.seen_tol = p.req.R3_tol - p.lid.worst_case_err_ca4;
+% Fine scan around each container end passing a ranger (weak-return holes).
+p.cov.fine_step = 0.01;            % m. A27
+p.cov.fine_half = 0.25;            % m either side of the end. A27
+% Sweeps. S5: signal-floor reference reach at 10 % (Guide §9 #7), +-10 %
+% around the datasheet points (span: ASSUMPTION A26). S3: paint.
+p.cov.s5_lid_R10 = p.lid.range_at_10pct * [0.9, 1.0, 1.1];   % 13.5 / 15 / 16.5 m
+p.cov.s5_rng_R10 = p.rng.range_max      * [0.9, 1.0, 1.1];   % 2.25 / 2.5 / 2.75 m
+p.cov.s3_paint   = [0.10, p.lid.min_reflectivity, 0.50, 0.90];
 
 
 
@@ -350,6 +373,8 @@ p.assumptions = {
  'A23','lid.rot_dir, ray grid',        'clockwise, exact grid', 'Rotation clockwise seen from above (datasheet: left-handed frame, angle increases clockwise). Rays at exact multiples of 0.1125 deg from +x; a random grid offset is added in 4d.';
  'A24','bay contents',                 'empty',   'No pillars, doors, goods or people in the bay. A worker in the gap is an O8 case.';
  'A25','LiDAR heading error',          'none',    'Scanner heading assumed exact (user decision 2026-12-14). A 2 deg error would move a point at 16 m sideways by 56 cm; in practice it must be calibrated against the wall and back face at installation. Limitation to state.';
+ 'A26','cov.s5_lid_R10, cov.s5_rng_R10', '+-10 %', 'Span of the S5 signal-floor sweep: the reach at 10 % reflectivity moved +-10 % around the datasheet points (LiDAR 13.5/15/16.5 m, TF-Luna 2.25/2.5/2.75 m). CA2 sets no tolerance; Guide §9 #7 says sweep it and confirm on site.';
+ 'A27','coverage grid',                '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -412,6 +437,10 @@ assert(abs(p.lid.ang_res_deg - 0.1125) < 1e-12, 'LiDAR angular step is not the d
 assert(mod(p.lid.scan_period / p.sim.dt, p.lid.n_time_slots) == 0, 'Time slots must align with 10 ms steps.');
 assert(abs(p.lid.quant / 2 - p.lid.resolution_err) < 1e-12, 'LiDAR quant/2 ~= Table 12 resolution error.');
 assert(p.lid.worst_case_err_ca4 <= p.req.R3_tol, 'LiDAR CA4 worst-case error exceeds R3 (15 cm).');
+% Step 4e: the coverage grid must reach the farthest corner, and a sampling
+% tolerance must be left inside R3 after the LiDAR worst case.
+assert(abs(p.cov.x_r(end) - p.veh.farthest_corner_x) < 1e-9, 'Coverage grid must end at x_r = 16 m.');
+assert(p.cov.seen_tol > 0, 'No R3 margin left for the coverage sampling tolerance.');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end
