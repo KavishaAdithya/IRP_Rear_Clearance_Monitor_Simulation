@@ -72,6 +72,7 @@ sl.t = zeros(ns, 1);  sl.k = zeros(ns, 1);
 sl.range = NaN(ns, p.lid.points_per_scan, 'single');
 sl.angle = (0:p.lid.points_per_scan-1) * (2 * pi / p.lid.points_per_scan);
 sl.t_offset = zeros(1, p.lid.points_per_scan);
+sl.ang_off = zeros(ns, 1);   % step 4d: grid offset of each scan; sample angle = angle + ang_off
 end
 
 
@@ -121,7 +122,8 @@ function sl = store_scan(sl, sc, t, k)
 sl.n = sl.n + 1;
 sl.t(sl.n) = t;  sl.k(sl.n) = k;
 sl.range(sl.n, :) = single(sc.range);
-sl.t_offset = sc.t_offset;
+sl.t_offset = sc.t_offset;   % changes < 0.04 ms with the grid offset: one copy kept
+sl.ang_off(sl.n) = sc.ang_off;
 end
 
 
@@ -138,7 +140,7 @@ function sc = trim_scans(sl)
 % Scan store without unused rows ([] when sensors are off).
 if ~sl.on, sc = []; return; end
 sc = struct('t', sl.t(1:sl.n), 'k', sl.k(1:sl.n), ...
-            'angle', sl.angle, 'range', sl.range(1:sl.n, :), 't_offset', sl.t_offset);
+            'angle', sl.angle, 'range', sl.range(1:sl.n, :), 't_offset', sl.t_offset, 'ang_off', sl.ang_off(1:sl.n));
 end
 
 

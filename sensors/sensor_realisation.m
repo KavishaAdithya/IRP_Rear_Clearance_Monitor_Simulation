@@ -12,7 +12,7 @@ function sr = sensor_realisation(p, mode)
 %                  rng(seed, 'twister');  sr = sensor_realisation(p, 'random');
 %              The per-frame noise in ranger_model then continues the same
 %              stream, so the whole run repeats from that one seed.
-%   Step 4d adds the LiDAR terms.
+%   LiDAR terms (step 4d) use the same distributions as the ranger terms.
 
 if nargin < 2, mode = 'nominal'; end
 n = p.rng.n;
@@ -27,6 +27,10 @@ switch mode
         sr.rng_aim     = zeros(1, n);                % [rad] beam aim error in plan
         sr.rng_drift   = zeros(1, n);                % [m]   temperature drift
         sr.rng_surface = zeros(1, n);                % [m]   paint/corrugation offset seen by Li
+        sr.lid_errors_on = false;                    % no noise, no rounding, no grid offset
+        sr.lid_mount   = 0;                          % [m]   range offset of the scanner core
+        sr.lid_drift   = 0;                          % [m]   temperature drift
+        sr.lid_surface = 0;                          % [m]   container surface offset (container points)
 
     case 'random'
         sr.mode = 'random';
@@ -39,6 +43,11 @@ switch mode
         sr.rng_aim     = U(deg2rad(p.rng.aim_tol_deg), n);      % A14
         sr.rng_drift   = U(p.rng.drift_tol, n);                 % A15
         sr.rng_surface = U(p.rng.surface_var, n);               % Table 12, A17
+        % LiDAR: one scanner, so one value of each (same spreads as the rangers).
+        sr.lid_errors_on = true;
+        sr.lid_mount   = U(p.lid.mount_tol, 1);                 % A13
+        sr.lid_drift   = U(p.lid.drift_tol, 1);                 % A15
+        sr.lid_surface = U(p.lid.surface_var, 1);               % Table 12, A17
 
     otherwise
         error('sensor_realisation: unknown mode %s.', mode);

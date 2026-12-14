@@ -211,6 +211,19 @@ p.lid.heading0_deg   = 180;          % sensor 0 deg (scan start) points at the b
 p.lid.n_time_slots   = 10;           % the scan is built from 10 poses, one per 10 ms
                                      % step (mid-slot). ASSUMPTION A21
 
+% Step 4d: error terms, with the same distributions and spreads as the rangers
+% (step 4b) wherever the two sensors share a term.
+p.lid.quant          = 0.01;         % output step 10 mm (datasheet); rounding <= quant/2 = resolution_err
+p.lid.noise_trunc    = p.lid.accuracy;  % N(0, 2 cm) cut at the +-3 cm datasheet accuracy. ASSUMPTION A16 (shared)
+p.lid.mount_tol      = p.rng.mount_tol; % +-1 cm range offset of the scanner core, per run. A13 (shared)
+p.lid.drift_tol      = p.rng.drift_tol; % +-1 cm, per run.                                 A15 (shared)
+p.lid.grid_offset    = true;         % random angle-grid offset in [0, 0.1125 deg) per scan. Sweep S8
+% Surface variation (Table 12, +-2.5 cm) is drawn once per run and applied to
+% container points only; the building is the fixed reference. A17 (shared)
+% No heading (rotation) error: user decision, ASSUMPTION A25.
+p.lid.worst_case_err_ca4 = p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var ...
+                         + p.lid.mount_tol + p.lid.drift_tol;      % 8 cm, container points
+
 p.sens.reflectivity_range = [0.10, 0.90];
 % Container paint for deterministic tests: the CA2 lower limit for normal runs
 % (LiDAR needs >= 12 %), i.e. the worst paint the design must handle.
@@ -336,6 +349,7 @@ p.assumptions = {
  'A22','site.building_refl',           '10 %',    'Building wall and back face reflectivity: CA2 worst datasheet point. Conservative (fewest valid points). Checked against 50 % in S4c.';
  'A23','lid.rot_dir, ray grid',        'clockwise, exact grid', 'Rotation clockwise seen from above (datasheet: left-handed frame, angle increases clockwise). Rays at exact multiples of 0.1125 deg from +x; a random grid offset is added in 4d.';
  'A24','bay contents',                 'empty',   'No pillars, doors, goods or people in the bay. A worker in the gap is an O8 case.';
+ 'A25','LiDAR heading error',          'none',    'Scanner heading assumed exact (user decision 2026-12-14). A 2 deg error would move a point at 16 m sideways by 56 cm; in practice it must be calibrated against the wall and back face at installation. Limitation to state.';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -396,6 +410,8 @@ assert(reach_l(p.lid.min_reflectivity) >= p.lid.needed_reach, 'LiDAR reach at 12
 assert(abs(reach_l(0.70) - p.lid.dist_limit_max) < 0.05 * p.lid.dist_limit_max, 'LiDAR model reach at 70 %% is not within 5 %% of the datasheet 40 m.');
 assert(abs(p.lid.ang_res_deg - 0.1125) < 1e-12, 'LiDAR angular step is not the datasheet 0.1125 deg.');
 assert(mod(p.lid.scan_period / p.sim.dt, p.lid.n_time_slots) == 0, 'Time slots must align with 10 ms steps.');
+assert(abs(p.lid.quant / 2 - p.lid.resolution_err) < 1e-12, 'LiDAR quant/2 ~= Table 12 resolution error.');
+assert(p.lid.worst_case_err_ca4 <= p.req.R3_tol, 'LiDAR CA4 worst-case error exceeds R3 (15 cm).');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
 end

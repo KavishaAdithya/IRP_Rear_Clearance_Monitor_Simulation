@@ -1,4 +1,4 @@
-function sc = lidar_model(G, bay, p, sr)
+function sc = lidar_model(G, bay, p, sr, ang_off)
 % lidar_model  Slamtec RPLIDAR S3 on the platform post, one 360 deg scan (10 Hz).
 %   Inputs:
 %     G   container_geometry. Perfect sensors (step 3): one geometry, a snapshot.
@@ -6,9 +6,14 @@ function sc = lidar_model(G, bay, p, sr)
 %         1 x n_time_slots array, G(j) = container pose at the middle of the
 %         j-th 10 ms slot of the 100 ms rotation (built by simulate_run).
 %     bay bay_geometry;  p default_params;  sr sensor_realisation (realistic only).
+%     ang_off (optional, realistic only) angle-grid offset of this scan [rad].
+%         If omitted it is drawn here (uniform within one step) when
+%         sr.lid_errors_on, else 0. Tests pass it to rebuild the same scan
+%         without errors.
 %   Output sc (what the sensor sends: distance and angle per sample, no signal
 %   strength, datasheet Fig. 1-4):
-%     angle    1 x N [rad, anticlockwise from +x]
+%     angle    1 x N [rad, anticlockwise from +x], grid + ang_off
+%     ang_off  scalar [rad], this scan's grid offset (the sensor reports each angle)
 %     range    1 x N [m], NaN = no usable return (sensor sends distance 0)
 %     valid    1 x N logical
 %     xy       K x 2 valid points in the bay frame
@@ -18,9 +23,20 @@ function sc = lidar_model(G, bay, p, sr)
 %   monitor (monitor/preprocess.m, step 5).
 
 N = p.lid.points_per_scan;
-sc.angle = (0:N-1) * (2 * pi / N);           % exact 0.1125 deg grid (A23)
+step = 2 * pi / N;                           % 0.1125 deg
+if nargin < 5 || isempty(ang_off)
+    ang_off = 0;
+    if ~p.sens.lid_perfect && sr.lid_errors_on && p.lid.grid_offset
+        % Step 4d (S8): the sample angles do not line up with the scene in the
+        % same way every turn; draw a fresh offset within one step per scan.
+        ang_off = step * rand;
+    end
+end
+sc.ang_off = ang_off;
+sc.angle = (0:N-1) * step + ang_off;         % 0.1125 deg grid (A23) + offset
 dirs = [cos(sc.angle(:)), sin(sc.angle(:))];
 o = [bay.lid_x, bay.lid_y];
+
 T = p.lid.scan_period;
 
 if p.sens.lid_perfect
@@ -45,13 +61,16 @@ tau = phi / (2 * pi) * T;                    % time since scan start [s]
 sc.t_offset = tau - T;                       % relative to scan delivery
 ns = p.lid.n_time_slots;
 slot = min(floor(tau / (T / ns)) + 1, ns);   % which 10 ms slot (1..ns)
-if numel(G) == 1, G = repmat(G, 1, ns); end  % still container: same pose in every slot
+if numel(G) == 1
+    slot(:) = 1;  ns = 1;                    % still container: one pose, one cast (faster)
+end
 
 r_all = NaN(N, 1);
+on_cont = false(N, 1);                       % which samples hit the container
 for j = 1:ns
     idx = find(slot == j);
     if isempty(idx), continue; end
-    [segs, ~, refl] = scene_segments(G(j), bay, true, sr.paint_refl);
+    [segs, is_cont, refl] = scene_segments(G(j), bay, true, sr.paint_refl);
     % Unit normal of every segment, for the incidence angle.
     e = segs(:, 3:4) - segs(:, 1:2);
     nrm = [-e(:, 2), e(:, 1)] ./ sqrt(sum(e.^2, 2));
@@ -69,9 +88,34 @@ for j = 1:ns
     ok = hit & s >= p.lid.sig_ref & r >= p.lid.range_min;
     r(~ok) = NaN;
     r_all(idx) = r;
+    oc = false(numel(idx), 1);
+    oc(ok) = is_cont(id(ok));
+    on_cont(idx) = oc;
 end
-% STEP 4d adds here: random error, surface variation, 10 mm output step,
-% mounting and drift (same distributions as the rangers).
+
+% ---- Step 4d: error terms (all zero in a 'nominal' realisation) ----
+% Validity is decided above, on the true return. The errors then change only
+% the distance the sensor reports, as on the real device.
+v = ~isnan(r_all);
+% Fixed for the run: mounting offset and drift of the scanner core (every
+% sample), surface offset of the container side (container samples only; the
+% building is the reference).
+r_all(v) = r_all(v) + sr.lid_mount + sr.lid_drift;
+r_all(on_cont) = r_all(on_cont) + sr.lid_surface;
+if sr.lid_errors_on
+    % New for every sample: N(0, 2 cm) redrawn until inside the +-3 cm
+    % datasheet accuracy (truncated normal, as for the rangers).
+    nv = nnz(v);
+    e_rand = p.lid.sigma * randn(nv, 1);
+    bad = abs(e_rand) > p.lid.noise_trunc;
+    while any(bad)
+        e_rand(bad) = p.lid.sigma * randn(nnz(bad), 1);
+        bad = abs(e_rand) > p.lid.noise_trunc;
+    end
+    r_all(v) = r_all(v) + e_rand;
+    % Output in 10 mm steps (datasheet resolution).
+    r_all(v) = p.lid.quant * round(r_all(v) / p.lid.quant);
+end
 
 sc.range = r_all';
 sc.valid = ~isnan(sc.range);
