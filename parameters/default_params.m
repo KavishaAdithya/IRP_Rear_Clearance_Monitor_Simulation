@@ -241,6 +241,19 @@ p.proc.rng_avg_N         = 4;
 p.proc.lid_cluster_min   = 5;        
 p.proc.lid_confirm_scans = 2;        
 p.proc.lid_median_win    = 3;        
+% Step 5a: monitor preprocessing choices that CA2 §6.9 names but does not size.
+p.proc.lid_wall_mask     = p.lid.worst_case_err_ca4;  % m: points with y < wall + 8 cm are wall
+                                     %   returns (no wall point can read further than the
+                                     %   LiDAR CA4 worst case). ASSUMPTION A28
+p.proc.lid_split         = 0.15;     % m: a new cluster starts where two neighbouring
+                                     %   points are more than 15 cm apart. ASSUMPTION A29
+p.proc.lid_corner_tol    = 0.10;     % m: a cluster is split at a corner where a point lies
+                                     %   more than 10 cm off the chord. ASSUMPTION A31
+p.proc.lid_face_tol      = p.lid.noise_trunc + p.lid.quant / 2;  % m: 3.5 cm, a rear-face point
+                                     %   is never further than its random error + rounding
+                                     %   from the face line. ASSUMPTION A31
+% Ranger averaging: mean of the VALID frames among the last N = 4 (§6.9); the gap
+% is unavailable only when all 4 are invalid. ASSUMPTION A30
 
 
 % Latency allowances 
@@ -353,7 +366,7 @@ p.assumptions = {
  'A2', 'rng.amp_floor / sig_ref',     'Amp 100 at 10 %, 2.5 m', 'Closed: floor = datasheet Amp threshold, placed at the datasheet reach point; signal ~ rho cos(inc)/r^2. Swept later (Guide §9 #7).';
  'A3', 'lid.x',                        '0 m',     'LiDAR post taken at the platform face line. Fixed by decision D6, not swept.';
  'A4', 'lid.y',                        '0.30 m',  'LiDAR post near wall corner of platform (CA2 Fig. 02/03, value approximate). Fixed by decision D6, not swept.';
- 'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window.';
+ 'A6', 'proc.lid_median_win',          '3 pts',   '§6.9 names a median filter but gives no window. Circular; samples without a return ignored; at an edge (2 valid of 3) the sample keeps its own value.';
  'A7', 'sim.t_max',                    '120 s',   'Run-time guard only; does not affect results.';
  'A8', 'runs.seed_base',               '4301',    'Arbitrary fixed seed for reproducibility.';
  'A9', 'run.y0',                       '2.0 m',   'Start lateral gap for O1 validation runs (test input only). Typical run back-solves y0 for width-wise alignment.';
@@ -374,6 +387,10 @@ p.assumptions = {
  'A24','bay contents',                 'empty',   'No pillars, doors, goods or people in the bay. A worker in the gap is an O8 case.';
  'A25','LiDAR heading error',          'none',    'Scanner heading assumed exact (user decision 2026-12-14). A 2 deg error would move a point at 16 m sideways by 56 cm; in practice it must be calibrated against the wall and back face at installation. Limitation to state.';
  'A26','cov.s5_lid_R10, cov.s5_rng_R10', '+-10 %', 'Span of the S5 signal-floor sweep: the reach at 10 % reflectivity moved +-10 % around the datasheet points (LiDAR 13.5/15/16.5 m, TF-Luna 2.25/2.5/2.75 m). CA2 sets no tolerance; Guide §9 #7 says sweep it and confirm on site.';
+ 'A28','proc.lid_wall_mask',           '8 cm',    'LiDAR points with y below the wall line + 8 cm are taken as wall returns and masked (§6.9 "mask behind the wall line", no width given). 8 cm = LiDAR CA4 worst case, so no wall point survives. A container point closer than 8 cm to the wall is also masked; the corner gap then reads up to 8 cm high (inside R3).';
+ 'A29','proc.lid_split',               '15 cm',   'Cluster split distance between neighbouring LiDAR points (§6.9 gives none). Rear-face spacing is <= 3.2 cm at 16.3 m plus <= 6 cm noise between neighbours, so one face stays one cluster.';
+ 'A30','ranger averaging rule',        'valid of last 4', 'Filtered gap = mean of the valid frames among the last N = 4; unavailable only if all 4 are invalid. Missing frames are a Layer 1 matter (50 ms timeout, step 9).';
+ 'A31','proc.lid_corner_tol, lid_face_tol', '10 cm, 3.5 cm',   'Split-and-merge tolerance. A cluster is split where a point is more than 10 cm off the straight line; the longest piece running along y sets the rear-face line; the face is then grown from it through the cluster while points lie within 3.5 cm (+-3 cm random + 0.5 cm rounding) of the line, stopping at the second off-line point in a row. Noise can put the split off the true corner; growing the face fixes that, and the near side leaves the line at the corner. Above the +-3 cm point noise; a flat face has no bow.';
  'A27','coverage grid',                '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
@@ -385,6 +402,8 @@ p.decisions = {
  'D4', 'Mounting tolerance and drift are modelled as logged new assumptions (step 4b), per Guide §3A and CA2 §6.4.';
  'D5', 'LiDAR mounted with its 0 deg (scan start) towards the building back face, so each scan sweeps the container in one pass (25-67 ms into the scan) and the scan seam never splits the container.';
  'D6', 'LiDAR post fixed at (x, y) = (0, 0.30) m and scan rate fixed at 10 Hz (user decision, 2026-12-08). Not swept.';
+ 'D7', 'Front-end lateral gap is not monitored (user decision, 2026-12-14). With yaw < 0 the front near corner is nearest the wall and no sensor measures it (S4e: up to 64 cm closer than any measured point, 40 ft at -3 deg). Stated as a limitation; the monitor and the scorer use the gaps at the ranger positions and the rear corner only (Guide §6 ground truth).';
+ 'D8', 'At a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). No suppression at the platform: 0.151 m is inside the 0.5 m stop zone, so the stop is a correct warning.';
 };
 
 
