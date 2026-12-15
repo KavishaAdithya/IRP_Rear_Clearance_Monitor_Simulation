@@ -1,0 +1,136 @@
+# CLAUDE.md: IRP Rear Clearance Monitor Simulation (CA4)
+
+Read this file first. It carries the project state into a fresh session.
+
+## 1. What this project is
+
+Kaveesha's EE4301 IRP (University of Sri Jayewardenepura). The MATLAB simulation (CA4) verifies the CA2 design of an infrastructure-mounted rear-clearance monitor. The monitor helps container trucks reverse parallel to a building at L-shaped loading bays in Sri Lanka.
+
+Concept F, from CA2:
+- 1 x Slamtec RPLIDAR S3 on a platform post (2.0 m high, 10 Hz).
+- 4 x Benewake TF-Luna rangers L1-L4 on the wall at x = 1.0, 3.5, 6.0, 11.0 m, 2.0 m high, 100 Hz.
+- A Raspberry Pi controller with four fault-detection layers.
+- A 3-colour lamp that tells the driver what to do.
+
+Repo: `KavishaAdithya/IRP_Rear_Clearance_Monitor_Simulation` (private, push access available). Use branch `step4_realistic_sensors` (off `dev`). Ignore `Realistic_Sensors_v0.1` except as context. The remote prints a harmless "repository moved" notice.
+
+## 2. Source documents (Project "IRP - Kaveesha")
+
+- `CA4 Simulation Implementation Guide.pdf`: the brief (the "Guide"). Section 8 gives the build order. Section 9 gives the decisions.
+- `Lankarathna-22ENG080.pdf`: the CA2 design review. It is the main source for every number.
+- `SJ-PM-TF-Luna-A03-Product-Manual.pdf`, `Lidar_TFLUNA.pdf`: ranger datasheets.
+- `SLAMTEC_rplidar_datasheet_S3_.pdf`: LiDAR datasheet.
+- `docking Overhead.jpg`: schematic only. It is not to scale.
+
+Project instruction: ignore any doc that is not a CA submission.
+
+## 3. How to work with the user
+
+- The user has little MATLAB, sensor-fusion and simulation experience. Explain in simple, clear English.
+- Give the design justification for every choice. Cite by paper ID (CA2 section or table, datasheet, A##/D## entry).
+- Use only what the sheet or paper shows. Say plainly when evidence is missing.
+- Workflow is "I push, you run". Write code and test it in Octave. Push to the branch. The user pulls and runs it in MATLAB, then pastes the output.
+- Decide the step size yourself. Ask only when a wrong guess would be costly.
+- Ask before changing the eligibility rule, deleting rows, or rewriting existing content.
+- Do not commit or push unless asked.
+
+## 4. CA4 rules (binding)
+
+1. Use only numbers from CA2 or Guide section 9 decisions. Do not invent parameters. Flag a missing one as an assumption (A##) and log it in `p.assumptions`.
+2. Simulated rain, night and flat-wall behaviour are assumptions, not evidence.
+3. The monitor must see only sensor readings, never the true gaps.
+4. Every assumption goes in `p.assumptions` (A1-A4, A6-A31; there is no A5). Every decision goes in `p.decisions` (D1-D8). Both live in `parameters/default_params.m`.
+
+## 5. Binding user decisions
+
+- D1: building wall at x = -2.74 m.
+- D3: clamp ranger readings below 0.2 m.
+- A2: signal floor comes from the datasheet.
+- D6: LiDAR post fixed at (0, 0.30) m, scan rate fixed at 10 Hz.
+- A22: building reflectivity 10%.
+- A25: no LiDAR heading error.
+- D7: front-end lateral monitoring is a stated limitation.
+- D8: keep showing the 0.2 m clamped gap at the dock. The warning fires anyway.
+- A10: the platform near edge starts at the wall (the docking sketch is not to scale).
+- Driver reaction after the lamp is 1.8 s (1.2 + 0.6). The real 80-270 ms monitor delay is modelled separately (CA2 Table 13: LiDAR 270 ms, ranger 80 ms, lamp 20 ms). **This is not yet logged in code. Log it as a decision when 5c starts.**
+- **Do NOT start 5b unless the user says so.** Nothing for 5b may be written until then.
+
+## 6. Frames and key numbers
+
+- Origin is the platform-face/wall corner. +x runs along the wall away from the platform. +y goes into the bay. Yaw psi is positive anticlockwise.
+- Drift factor f = sin(psi) + (L3/L2) sin(gamma) = 0.1247 at 3 deg / 10 deg. The lateral gap falls linearly: y(x) = y0 - f(16 - x).
+- Clearance is 0.151 m (container 2.438 m wide).
+- Signal model: rho cos(theta) / r^2 >= s_ref. s_ref is 0.016 m^-2 for the ranger and 4.444e-4 m^-2 for the LiDAR.
+- Errors are truncated normal. Ranger: sigma 3 cm, cut at +/-6 cm (effective 2.64 cm). LiDAR: sigma 2 cm, cut at +/-3 cm (effective 1.49 cm).
+- Monitor settings:
+  - N = 4 ranger averaging (A30).
+  - Median window 3 (A6).
+  - Wall mask 8 cm (A28).
+  - Cluster split 15 cm (A29).
+  - At least 5 points per cluster.
+  - Corner tolerance 10 cm.
+  - Face tolerance 3.5 cm (A31).
+  - 2-scan confirmation.
+- Layer 3: y_pred,i = a + (x_i - x_r) tan(psi). Fault if the error is above 30 cm for 2 checks.
+- "Seen" tolerance is 7 cm (R3 15 cm minus LiDAR 8 cm).
+- CA2 facts: Layer 2 limits are 17 cm / 10 ms and 22 cm / 0.1 s. EKF period is 0.02 s. Watchdog is 0.2 s. Rule of three uses 150/600 runs.
+- A typical run's lateral gap goes from 1.125 m at x = 16 down to 0.151 m. The worst case starts at 2.088 m.
+
+## 7. Repo layout
+
+- `parameters/default_params.m`: all parameters, assumptions, decisions.
+- `model/`: `bay_geometry`, `truck_kinematics`, `align_start_y0`, `container_geometry`, `driver_model`, `simulate_run`.
+- `sensors/`: `ray_cast`, `ranger_model`, `lidar_model`, `scene_segments`, `sensor_realisation`.
+- `monitor/`: `monitor_init`, `preprocess`, `estimate_gaps`, `monitor_replay`.
+- `analysis/`: `bool_runs`, `last_true_run`, `coverage_map`, `coverage_holes`, `coverage_pose`, `plot_run`.
+- `experiments/`: check scripts (O1, S3, S4a-S4e, S5a). Each prints PASS/FAIL checks.
+- `results/`: figures written by experiments.
+- `docs/code_guide.html`: interactive code guide (see section 9).
+- `tools/`: guide build tooling.
+
+## 8. Build status (Guide section 8 order)
+
+1. Parameters: done.
+2. Truck and driver (O1): done.
+3. Perfect sensors: done.
+4. Realistic sensors (O4, O5): done (4a-4e). MATLAB outputs for S4b, S4d and S4e were run earlier.
+5. Monitor:
+   - 5a estimates: done (commit 7ea49cd). `experiments/S5a_monitor_estimates.m` has 22 checks and takes about 40 s in Octave. **The user's MATLAB output for it is still unconfirmed.**
+   - 5b warning logic: **NOT started. Wait for the user to say so.**
+   - 5c lamp feeds driver: not started.
+6. Scoring. 7. O2 sweep. 8. Monte Carlo, 600 runs (O6). 9. Fault injection (O7). 10. Stress (O8). 11. Reliability (O9). 12. Report.
+
+## 9. Open issues
+
+- **Before 5c:** a lateral stop would fire at x = 6.0 m (typical run) or about 3.3 m (worst case). With D8 kept, that halts the truck short of the platform. The user has not decided. Do not decide it before 5c. Present the options when 5c starts.
+- `align_start_y0` is exact only while no event depends on y. Revisit before 5c.
+- `driver_model` text says a 0.5 s allowance will be dropped in 5c. Remove that text if the user asks.
+- Phase 2 and 3 guide explanations were written from reading the code. Their numbers were not re-run in Octave.
+
+## 10. Code guide (interactive HTML)
+
+`docs/code_guide.html` is one self-contained page. It has a file tree, clickable links between files, shaded explanation units with plain English, equations, symbol tables and A##/D## reference cards. Phases 0-3 are done (22 files, 204 units, 159 equations). `experiments/` is not yet annotated (Phase 4). The user has not chosen between full units and one-line summaries. I recommend full units grouped by check.
+
+Rebuild:
+```
+cd tools && npm install        # once, installs katex 0.16.11
+python3 tools/build_guide.py            # needs PyYAML
+python3 tools/build_guide.py --accept   # refresh docs/annotations/guide.lock.json
+```
+
+Annotations live in `docs/annotations/<folder>__<file>.yaml`. Format per file: `file:`, `summary:`, then `units:`. Each unit has `lines:[a,b]`, `title`, `plain` (one paragraph per source line), `eq: [{tex, note}]`, `symbols: [[code, tex, meaning]]`, `why: [A##/D##]` and `refs`.
+
+Rules and gotchas:
+- Every line of an annotated file must sit in exactly one contiguous unit, or the build fails.
+- If a unit's code changes, the build warns and the page shows "code changed". Update the text, then run `--accept`.
+- Quote any `title:` or `summary:` that contains ": ".
+- Quote the symbol names `"on"` and `"off"`, because YAML reads them as booleans.
+- Wrap long equations in `\begin{gathered} ... \\ ... \end{gathered}` so they do not overflow the 430 px panel.
+- No worked examples (user decision).
+- Each new build step should ship its guide annotations in the same commit.
+
+## 11. Testing notes
+
+- Run experiments in Octave before pushing. The user runs the same scripts in MATLAB.
+- Keep code compatible with both. Avoid MATLAB-only toolboxes.
+- When quoting numbers in explanations, re-run them in Octave first.
