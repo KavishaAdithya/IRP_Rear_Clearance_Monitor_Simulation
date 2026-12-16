@@ -47,7 +47,14 @@ p.veh.container_width    = 2.438;    %  Standards
 
 % Width-wise docking: container centred on the platform width.
 p.dock.clearance  = (p.site.platform_width - p.veh.container_width) / 2;  % 0.151 m each side
-p.dock.y_target   = p.site.platform_y_centre - p.veh.container_width / 2; % aligned near-side rear corner y
+%p.dock.y_target   = p.site.platform_y_centre - p.veh.container_width / 2; % aligned near-side rear corner y
+
+p.dock.lat_gap_target = 0.5; % final lateral gap, container side to wall [m]. Stakeholder decision.
+p.dock.y_target = p.dock.lat_gap_target; % near-side rear corner y at dock (yaw 0)
+
+p.dock.overhang  = p.dock.y_target + p.veh.container_width - p.site.platform_y_range(2);
+
+p.dock.overhang_max = 0.20;       % allowed overhang [m]. Stakeholder decision. Hand number: 0.198 m
 
 p.veh.container_height_range = [2.591, 2.896];  
 p.veh.deck_height_range      = [1.25, 1.50];    
@@ -344,7 +351,7 @@ p.cov.x_r      = 0.05:0.05:p.veh.farthest_corner_x;  % rear near corner x [m], t
 p.cov.yaw_deg  = -p.veh.yaw_max_deg:1:p.veh.yaw_max_deg;  % both signs of psi <= 3 deg (App. C). A27
 % Lateral gap of the container point nearest the wall: docked (0.151), stop
 % (0.5), 1.0 (filler, A27), caution (1.5) and the needed ranger reach (1.7, §6.5).
-p.cov.lat      = [p.dock.clearance, p.thr.lat_stop, 1.0, p.thr.lat_caution, p.rng.needed_reach];
+p.cov.lat      = unique([p.dock.lat_gap_target, p.thr.lat_stop, 1.0, p.thr.lat_caution, p.rng.needed_reach]);
 % A point counts as "seen" if the sensor's sampling error at that point stays
 % inside the R3 margin left after the LiDAR CA4 worst case: 15 - 8 = 7 cm.
 p.cov.seen_tol = p.req.R3_tol - p.lid.worst_case_err_ca4;
@@ -355,7 +362,7 @@ p.cov.fine_half = 0.25;            % m either side of the end. A27
 % around the datasheet points (span: ASSUMPTION A26). S3: paint.
 p.cov.s5_lid_R10 = p.lid.range_at_10pct * [0.9, 1.0, 1.1];   % 13.5 / 15 / 16.5 m
 p.cov.s5_rng_R10 = p.rng.range_max      * [0.9, 1.0, 1.1];   % 2.25 / 2.5 / 2.75 m
-p.cov.s3_paint   = [0.10, p.lid.min_reflectivity, 0.50, 0.90];
+p.cov.s3_paint   = [p.lid.min_reflectivity, 0.50, 0.90];
 
 
 
@@ -404,6 +411,7 @@ p.decisions = {
  'D6', 'LiDAR post fixed at (x, y) = (0, 0.30) m and scan rate fixed at 10 Hz (user decision, 2026-12-08). Not swept.';
  'D7', 'Front-end lateral gap is not monitored (user decision, 2026-12-14). With yaw < 0 the front near corner is nearest the wall and no sensor measures it (S4e: up to 64 cm closer than any measured point, 40 ft at -3 deg). Stated as a limitation; the monitor and the scorer use the gaps at the ranger positions and the rear corner only (Guide §6 ground truth).';
  'D8', 'At a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). No suppression at the platform: 0.151 m is inside the 0.5 m stop zone, so the stop is a correct warning.';
+ 'D9', 'Container may overhang the platforms far edge by about 0.2 m; docked lateral gap 0.5 m. Cleared with stakeholders (forklift 2.2 m wide)'
 };
 
 
@@ -438,7 +446,7 @@ assert(abs(p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var - p.lid.wor
     'LiDAR Table 12 terms do not add to 6 cm.');
 assert(p.proc.rng_avg_N / p.rng.rate <= 0.040 + 1e-9, 'Ranger averaging exceeds 40 ms.');
 assert(all(diff(p.rng.x) > 0), 'Ranger x positions must increase.');
-assert(p.dock.clearance > 0, 'Container is wider than the platform; width-wise docking impossible.');
+assert(p.dock.overhang <= p.dock.overhang_max + 1e-9, 'Container overhang exceeds max limit.');
 % Step 4a: the signal model must agree with both datasheet reach points.
 reach = @(rho) p.rng.range_max * sqrt(rho / p.rng.refl_ref);
 assert(reach(p.rng.refl_ref) >= p.rng.needed_reach, 'TF-Luna reach at 10 %% is below the needed 1.7 m.');

@@ -10,6 +10,6 @@ drift = trial.log.y(1) - trial.log.y(end);      % lateral move towards the wall
 
 % Target: rear-face centre on the platform centreline at the end pose.
 psi_end = trial.log.psi(end);
-y_near_end = p.site.platform_y_centre - 0.5 * p.veh.container_width * cos(psi_end);
+y_near_end = p.dock.lat_gap_target - min(0, run.L * sin(psi_end));
 run.y0 = y_near_end + drift;
 end
