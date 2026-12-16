@@ -28,6 +28,7 @@ root = fileparts(here);
 addpath(root, fullfile(root, 'parameters'), fullfile(root, 'model'), ...
         fullfile(root, 'sensors'), fullfile(root, 'analysis'), fullfile(root, 'monitor'));
 p = default_params();
+p.drv.lat_stop_rule = 'halt';   % 5c behaviour: a lateral stop ends the run (S5d tests D16)
 seed = p.runs.seed_base;
 L20 = p.veh.container_len_20ft;  L40 = p.veh.container_len_40ft;
 dt = p.sim.dt;  LP = p.lamp;

@@ -3,7 +3,7 @@
 %   lamp state (CA2 Table 09). Nothing feeds back to the driver yet (step 5c).
 %   Rules: thresholds R1/R2, 5 cm hysteresis and 2-scan confirmation (§6.9),
 %   smaller gap wins (§5.3), degraded when a gap is missing (R4, Table 16),
-%   delays A32, lamp dark at start A33, priority D10.
+%   delays A32, lamp dark at start A33, priority D10 (changed by D17).
 %   Checks:
 %     A  hand tests on made-up inputs: switching points, hysteresis, 2-scan
 %        rule, priority, start-up, lost rear face -> degraded within 300 ms
@@ -86,6 +86,9 @@ s(:, 1) = 3.0;  la = s5b_feed(r, s, p);
 rows(end+1, :) = {'A  lateral stop + rear caution -> lateral stop', LP.LAT_STOP, la(end), 0};
 r(:, 1) = 1.2;  la = s5b_feed(r, s, p);
 rows(end+1, :) = {'A  rear + lateral caution -> rear caution', LP.REAR_CAUTION, la(end), 0};
+% D17: degraded ranks above lateral stop (rear face lost, ranger 0.4 m).
+s = base_s;  s(201:end, 1) = NaN;  r = base_r;  r(:, 1) = 0.4;  la = s5b_feed(r, s, p);
+rows(end+1, :) = {'A  lateral stop + degraded -> degraded (D17)', LP.DEGRADED, la(end), 0};
 
 % A6: rear face lost after the scan at step 200 (rangers still read).
 %     Missing at 200 + 0.2 s = step 220; lamp degraded at 222 (+20 ms, Table 14):

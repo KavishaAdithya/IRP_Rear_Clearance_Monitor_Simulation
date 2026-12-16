@@ -17,6 +17,13 @@ function out = simulate_run(p, run)
 %   1.8 s after the lamp (no 0.5 s allowance, D11). Needs run.sensors = true;
 %   scripted events are refused, so the truth cannot reach the driver.
 %   The lamp is logged in out.log.lamp (NaN when the loop is open).
+%   p.drv.lat_stop_rule = 'correct' (step 5d, D16): the first lateral stop
+%   makes the driver stop; at standstill the heading is straightened (psi =
+%   gamma = 0, about the near rear corner, A35); after p.drv.resume_delay the
+%   driver reverses on at crawl (A36, A37) under the steady red (A34). The run
+%   ends at standstill only after the final stop (rear stop or degraded).
+%   out.log.corr: 0 none, 1 braking for the lateral stop, 2 straightened and
+%   waiting, 3 resumed. out.corr: pose when straightened (empty if none).
 
 if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
 if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
@@ -39,30 +46,52 @@ else
 end
 ev = run.events;
 fired = false(1, numel(ev));
-lamp_fired = [false, false];                    % [caution, stop] already sent to the driver
+lamp_fired = false(1, 3);                       % [caution, lateral stop, final stop] sent (lamp_to_event)
+cs = 0;  n_wait = 0;                            % correction state (5d), steps waited
+n_resume = round(p.drv.resume_delay / p.sim.dt);
+out.corr = [];
+f0 = sin(run.psi) + (p.veh.L3 / p.veh.L2) * sin(run.gamma);
 
 nmax = round(p.sim.t_max / p.sim.dt) + 1;
 lg = new_log(nmax, p.rng.n);
 sl = new_scan_log(run.sensors, nmax, p);
 k = 1;
 [lg, sl] = log_step(lg, sl, k, 0, state, drv, run, bay, p);
+lg.corr(k) = cs;
 if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
 out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
 
 while true
-    reason = end_reason(lg, k, drv, p);
+    reason = end_reason(lg, k, drv, ~run.closed_loop || lamp_fired(3), p);
     if ~isempty(reason), break; end
 
     % Event check uses the state at the start of the step.
     if run.closed_loop
         [name, lamp_fired, out.event_log] = lamp_event(lg, k, lamp_fired, out.event_log, p);
+        if strcmp(name, 'lat_stop'), cs = 1; end
+        if cs == 2 && ~lamp_fired(3)            % straightened: wait, then resume (A36)
+            n_wait = n_wait + 1;
+            if n_wait >= n_resume && isempty(name)
+                name = 'resume';  cs = 3;
+                out.event_log(end+1) = struct('type', 'resume', 't', lg.t(k), 'x', lg.x(k), ...
+                                              'y', lg.y(k), 'rear_gap', lg.rear_gap(k));
+            end
+        end
     else
         [name, fired, out.event_log] = check_events(ev, fired, lg, k, out.event_log, p);
     end
     [drv, ds] = driver_model('step', p, drv, name);
     state = truck_kinematics(state, ds, p);
+    if cs == 1 && drv.v <= 0 && drv.v_cmd <= 0 && ~lamp_fired(3)
+        % Standstill after the lateral stop: straighten about the near rear
+        % corner (A35). state.y is that corner, so the gap does not change.
+        state.psi = 0;  state.gamma = 0;  cs = 2;  n_wait = 0;
+        out.corr = struct('t', k * p.sim.dt, 'x', state.x, 'y', state.y, ...
+                          'psi_before', lg.psi(k), 'gamma_before', lg.gamma(k));
+    end
     k = k + 1;
     [lg, sl] = log_step(lg, sl, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
+    lg.corr(k) = cs;
     if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
 end
 
@@ -72,10 +101,14 @@ out.reason = reason;
 out.contact = strcmp(reason, 'contact');
 out.run = run;
 [s, f] = truck_kinematics(state, 0, p); %#ok<ASGLU>  only need f
-out.f = f;
+out.f = f;                              % drift factor at the end (0 after a correction)
+out.f0 = f0;                            % drift factor at the start
+out.n_corr = double(~isempty(out.corr));
+out.lat_gap_end = out.log.lat_gap(end);
 g_end = container_geometry(state, run.L, p);
 out.aligned = g_end.aligned;            % near corner on platform, overhang <= limit (D9)
 out.overhang = g_end.overhang;          % far rear corner past the platform far edge [m]
+out.off_target = ~g_end.aligned;        % dock outside the D9 limits (not a safety failure)
 end
 
 
@@ -85,7 +118,7 @@ z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
             'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
-            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1));
+            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1), 'corr', z);
 end
 
 
@@ -170,12 +203,14 @@ sc = struct('t', sl.t(1:sl.n), 'k', sl.k(1:sl.n), ...
 end
 
 
-function reason = end_reason(lg, k, drv, p)
-% Run ends on contact, standstill after a stop, or the time guard.
+function reason = end_reason(lg, k, drv, final, p)
+% Run ends on contact, standstill after the final stop (final = true; in
+% closed loop only once a rear stop / degraded, or under 'halt' any stop, has
+% been sent), or the time guard.
 reason = '';
 if lg.rear_gap(k) <= p.score.contact_gap
     reason = 'contact';
-elseif drv.v <= 0 && drv.v_cmd <= 0
+elseif final && drv.v <= 0 && drv.v_cmd <= 0
     reason = 'stopped';
 elseif lg.t(k) >= p.sim.t_max - 0.5 * p.sim.dt
     reason = 'timeout';

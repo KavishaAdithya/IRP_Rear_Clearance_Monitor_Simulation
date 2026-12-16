@@ -25,7 +25,8 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
 %   - Rear gap missing: no rear face for 0.2 s (Table 16). Lateral gap missing:
 %     no ranger gap and no LiDAR corner. Either -> degraded (R4), never clear.
 %   - Delays (A32): ranger flags 30 ms, LiDAR flags 70 ms, "missing" 20 ms.
-%   - Lamp OFF until both gaps are first known (A33); priority D10.
+%   - Lamp OFF until both gaps are first known (A33); priority D10 as
+%     changed by D17 (p.lamp.priority).
 
 w = mon.warn;
 
@@ -98,7 +99,10 @@ else
            L(1) == 1, ...                      % rear caution
            R(1) == 1 || L(3) == 1, ...         % lateral caution
            true];                              % clear (only reached if nothing above)
-    lamp = p.lamp.priority(find(act, 1));      % D10 order
+    LP = p.lamp;
+    on = [LP.REAR_STOP, LP.LAT_STOP, LP.DEGRADED, LP.REAR_CAUTION, LP.LAT_CAUTION, LP.CLEAR];
+    on = on(act);                              % states active now
+    lamp = LP.priority(find(ismember(LP.priority, on), 1));   % highest by D10/D17 order
 end
 
 mon.warn = w;

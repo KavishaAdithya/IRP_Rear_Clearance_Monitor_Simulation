@@ -70,6 +70,12 @@ p.veh.articulation_max   = deg2rad(p.veh.articulation_max_deg);
 p.veh.farthest_corner_x  = 16.0;     %  x_r, farthest container corner
 
 p.run.y0                 = 2.0;      %  start lateral gap, near-side rear corner. ASSUMPTION A9
+% Start range for drawn starts (step 5d, D16): y0 from the lateral stop line up
+% to the start that just ends at the overhang limit without a lateral stop
+% (model/start_y0_range.m). End point of the drift taken at the top of the CA2
+% §6.2 final-stop band (0.50 m from the platform): least drift, so the
+% lowest, safe, upper limit. Drawn uniform (ASSUMPTION A38).
+p.run.y0_x_end           = 0.50;     % m  rear corner x at the final stop, CA2 §6.2 band top
 
 
 
@@ -90,6 +96,13 @@ p.drv.total_response     = 2.3;      % 0.5 + 1.2 + 0.6
 p.drv.lamp_allowance     = 0;
 p.drv.lamp_response      = p.drv.reaction_time + p.drv.brake_lag;   % 1.8 s
 p.drv.decel              = 5.0;     
+% Lateral stop rule (step 5d). 'correct' (D16): on the lateral stop (red steady)
+% the driver stops, straightens to f = 0 at rest (A35), waits, then reverses at
+% crawl under the steady red (A34); only rear stop (red 2 Hz) or degraded ends
+% the run. 'halt': the lateral stop ends the run (5c behaviour, kept for S5c).
+p.drv.lat_stop_rule      = 'correct';
+p.drv.resume_delay       = p.drv.reaction_time;  % s  standstill-straightened -> moving again. ASSUMPTION A36
+p.drv.accel              = p.drv.decel;          % m/s^2 back up to crawl. ASSUMPTION A37
 
 
 %  4. WARNING THRESHOLDS 
@@ -125,8 +138,9 @@ p.lamp.names = {'Clear (green)', 'Lateral caution (amber steady)', ...
 p.lamp.flash_hz_rear     = 2;
 p.lamp.flash_hz_degraded = 1;
 p.lamp.OFF          = -1;  % lamp dark: after wake, until both gaps are first known. ASSUMPTION A33
-% Which state the one lamp shows when several are active, highest first. DECISION D10
-p.lamp.priority = [p.lamp.REAR_STOP, p.lamp.LAT_STOP, p.lamp.DEGRADED, ...
+% Which state the one lamp shows when several are active, highest first.
+% DECISION D10, degraded moved above lateral stop by D17 (step 5d).
+p.lamp.priority = [p.lamp.REAR_STOP, p.lamp.DEGRADED, p.lamp.LAT_STOP, ...
                    p.lamp.REAR_CAUTION, p.lamp.LAT_CAUTION, p.lamp.CLEAR];
 
 %p.lamp.diameter          = 0.200;    % m    §4 (200 mm lamp; used only in R6 check)
@@ -410,6 +424,11 @@ p.assumptions = {
  'A31','proc.lid_corner_tol, lid_face_tol', '10 cm, 3.5 cm',   'Split-and-merge tolerance. A cluster is split where a point is more than 10 cm off the straight line; the longest piece running along y sets the rear-face line; the face is then grown from it through the cluster while points lie within 3.5 cm (+-3 cm random + 0.5 cm rounding) of the line, stopping at the second off-line point in a row. Noise can put the split off the true corner; growing the face fixes that, and the near side leaves the line at the corner. Above the +-3 cm point noise; a flat face has no bow.';
  'A32','lat.resid_lidar, resid_ranger', '50 ms, 10 ms', 'Processing delay added by warning_logic (user decision, 2026-12-16). Table 13 gives 150 ms (LiDAR) and 50 ms (ranger) for transfer + filtering + confirmation. The model already produces the 2nd-scan wait (100 ms) and the N = 4 averaging (40 ms, §6.9), so only the rest is added, plus the 20 ms lamp: no double counting. From the moment a scan SAMPLES the gap below the threshold the LiDAR path takes <= 75 ms (age at delivery, D5) + 100 + 50 + 20 = 245 ms, inside Table 13 (270 ms); the ranger path takes <= 80 ms. From the TRUE crossing, add the wait until the beam next passes that point (0-100 ms): up to about 345 ms with error-free sensors. Table 13 does not include that wait; it stays inside the 0.5 s R1/R2 limit (S5b). The "gap missing" signal takes only the 20 ms lamp delay (Table 14: detection + lamp).';
  'A33','lamp.OFF',                     'lamp dark at start', 'After wake the lamp stays dark until both gaps are first known (2 LiDAR scans with the rear face, about 0.2 s). CA2 §5.3 gives the "ready" signal to the wake-button status LED; §9 allows green only when both gaps are available. If the face is never found the lamp stays dark (no green), not degraded.';
+ 'A34','driver at lateral stop',      'stop, straighten, resume', 'After a lateral stop (red steady) the driver stops, straightens to f = 0 and reverses on at crawl although the lamp stays steady red (the gap, 0.42-0.50 m, stays below the 0.55 m switch-off, §6.9). CA2 §6.1/R2 say stop but not what follows. Only rear stop (red 2 Hz, Table 09) or degraded ends the run. One correction per run: a later lateral stop is ignored. To be cleared with S4 / supervisor (user decision, 2026-12-16).';
+ 'A35','heading correction',           'instant, at rest, about near rear corner', 'At standstill psi and gamma are set to 0 in one step, turning about the container near rear corner, so the lateral gap is unchanged (conservative). A real articulated truck must roll to change heading; idealisation. Turning about the trailer axle instead would add L3 sin(psi) (up to 0.13 m) to the gap.';
+ 'A36','drv.resume_delay',             '1.2 s',   'Time from standstill (heading straightened) to moving again = CA2 driver reaction time (App. C). Changes run time only, not any distance.';
+ 'A37','drv.accel',                    '5.0 m/s^2', 'Speed-up to crawl after the resume delay at the CA2 deceleration (App. C) reused; CA2 gives no acceleration. A real pull-away is likely gentler: that only delays arrival and gives a shorter stop at the rear stop, so this is conservative. 0.056 s, 0.8 cm.';
+ 'A38','start y0 draw',                'uniform', 'Start lateral gap drawn uniform between the lateral stop line (0.5 m) and the start that just ends at the overhang limit without a lateral stop (start_y0_range). No evidence for a driver placement distribution, so uniform; none drawn above the limit (that case is tested in S5d part E).';
  'A27','coverage grid',                '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
@@ -423,13 +442,15 @@ p.decisions = {
  'D6', 'LiDAR post fixed at (x, y) = (0, 0.30) m and scan rate fixed at 10 Hz (user decision, 2026-12-08). Not swept.';
  'D7', 'Front-end lateral gap is not monitored (user decision, 2026-12-14). With yaw < 0 the front near corner is nearest the wall and no sensor measures it (S4e: up to 64 cm closer than any measured point, 40 ft at -3 deg). Stated as a limitation; the monitor and the scorer use the gaps at the ranger positions and the rear corner only (Guide §6 ground truth).';
  'D8', 'REPLACED BY D9 (2026-12-16) for the dock position. Was: at a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). Still holds: no suppression of the lateral stop at the platform.';
- 'D9', 'Container docks with a 0.5 m lateral gap (p.dock.lat_gap_target) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders: forklift 2.2 m wide (user decision, 2026-12-16). align_start_y0 back-solves the start y for this gap. A true 0.5 m gap sits on the lateral stop threshold, so a stop may still show at the dock (grey zone, Guide §6).';
- 'D10', 'Lamp priority when several states are active (CA2 Table 09 does not say): rear stop, lateral stop, degraded, rear caution, lateral caution, clear (user decision, 2026-12-16). Stops first: the clearest instruction while the other gap may still be valid. Rear before lateral: the rear margin is thinnest (3 cm, §6.3). LiDAR warnings need 2 agreeing scans to switch on AND off (§6.9); a scan with no rear face neither counts nor breaks the run of 2.';
+ 'D9', 'Container docks with a 0.5 m lateral gap (p.dock.lat_gap_target) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders: forklift 2.2 m wide (user decision, 2026-12-16). align_start_y0 back-solves the start y for this gap. A true 0.5 m gap sits on the lateral stop threshold, so a stop may still show at the dock (grey zone, Guide §6). PARTLY REPLACED BY D16 (2026-12-16): the 0.2 m overhang limit stays; the 0.5 m docked gap is no longer a target but an outcome of the lateral stop; the back-solve is kept for the 5c tests (O1, S5a, S5c).';
+ 'D10', 'Lamp priority when several states are active (CA2 Table 09 does not say): rear stop, lateral stop, degraded, rear caution, lateral caution, clear (user decision, 2026-12-16). Stops first: the clearest instruction while the other gap may still be valid. Rear before lateral: the rear margin is thinnest (3 cm, §6.3). CHANGED BY D17: degraded now ranks above lateral stop. LiDAR warnings need 2 agreeing scans to switch on AND off (§6.9); a scan with no rear face neither counts nor breaks the run of 2.';
  'D11', 'Driver reaction after the lamp is 1.2 s + 0.6 s brake lag = 1.8 s. The 0.5 s system allowance in CA2 §6.1-6.2 is replaced in closed loop (step 5c) by the modelled monitor delay (Table 13: 80 ms ranger path, 270 ms LiDAR path, incl. 20 ms lamp). Logged in 5b; used from 5c.';
  'D12', 'Closed loop: the driver treats "degraded" as stop (user decision, 2026-12-16). CA2 does not say; degraded means a gap has no valid sensor and §9 never shows clear then, so the safe act is to stop and hand over to the banksman. Matters from step 9 (faults).';
  'D13', 'Closed loop start position: align_start_y0 back-solves y0 on the error-free closed-loop run (nominal sensors, LiDAR phase 0), iterating until it ends at the 0.5 m docked gap within 1 mm (user decision, 2026-12-16). Noisy runs from that start end near, not exactly at, 0.5 m (a driver aims for a spot but does not hit it exactly); S5c reports the spread.';
  'D14', 'A truck with f < 0.0625 starts inside lateral caution (start gap 0.5 + 16 f < 1.5 m), so the lamp is amber from about 0.2 s and the driver crawls the whole way. Accepted as correct R1.2 behaviour and reported; usability point for S1/S4 (user decision, 2026-12-16).';
  'D15', 'During the dark lamp at start-up (about 0.2 s, A33) the driver keeps the approach speed; CA2 has no wait-for-green step (user decision, 2026-12-16).';
+ 'D16', 'Lateral stop = stop, straighten, resume (user decision, 2026-12-16; A34-A37). Start y0 is drawn (A38), not back-solved; the docked gap is an outcome: about 0.5 - f x (crawl stopping distance), 0.42-0.50 m, overhang <= 0.20 m. Fixes the near-straight case (f near 0 stopped 10.5 m short under 5c). p.drv.lat_stop_rule = ''correct''; S5c keeps ''halt'' (its 5c evidence stands).';
+ 'D17', 'Lamp priority: rear stop, degraded, lateral stop, rear caution, lateral caution, clear (user decision, 2026-12-16). Under D16 the truck reverses under a steady red, so a fault must not be hidden behind the lateral stop.';
 };
 
 

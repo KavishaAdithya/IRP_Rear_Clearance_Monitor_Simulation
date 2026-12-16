@@ -1,6 +1,9 @@
 function [drv, ds] = driver_model(mode, p, varargin)
 % driver_model  Driver speed control. Inputs: mode 'init' (p, v0 [, allowance])
-%   or 'step' (p, drv, event) where event is '', 'caution' or 'stop'; mode
+%   or 'step' (p, drv, event) where event is '', 'caution', 'stop',
+%   'lat_stop' (stop like 'stop'; step 5d, D16) or 'resume' (back up to crawl
+%   at once, no reaction delay: simulate_run has already waited the resume
+%   delay, A36; speed-up at p.drv.accel, A37); mode
 %   'phases' (p) returns the phase codes. Outputs: driver struct drv, distance
 %   ds this step.
 %   allowance [s]: system allowance before the driver's reaction starts.
@@ -32,7 +35,8 @@ ph.BRAKE_LAG = 4;   % brake lag
 ph.DECEL     = 5;   % braking towards the target speed
 ph.CRAWL     = 6;   % holding the crawl speed
 ph.STOPPED   = 7;   % standstill
-ph.names = {'approach', 'allowance', 'reaction', 'brake lag', 'decel', 'crawl', 'stopped'};
+ph.ACCEL     = 8;   % speeding up to crawl after a resume (5d)
+ph.names = {'approach', 'allowance', 'reaction', 'brake lag', 'decel', 'crawl', 'stopped', 'accel'};
 end
 
 
@@ -52,6 +56,10 @@ end
 
 function [drv, ds] = step_driver(p, drv, event)
 % Add a new event, apply events whose delay is over, then move the speed.
+if strcmp(event, 'resume')
+    drv.v_cmd = p.drv.crawl_speed;          % straightened and waited: crawl again
+    event = '';
+end
 if ~isempty(event)
     drv.pend_tgt(end+1) = event_target(event, p);
     drv.pend_n(end+1)   = 0;
@@ -74,18 +82,29 @@ function v_tgt = event_target(event, p)
 % Caution -> crawl speed, stop -> zero.
 switch event
     case 'caution', v_tgt = p.drv.crawl_speed;
-    case 'stop',    v_tgt = 0;
+    case {'stop', 'lat_stop'}, v_tgt = 0;
     otherwise, error('driver_model: unknown event %s', event);
 end
 end
 
 
 function [v_new, ds] = speed_step(v, v_cmd, p)
-% Brake at p.drv.decel until v_cmd. Distance is exact even when the target
-% is reached part-way through the step.
+% Brake at p.drv.decel (or, after a resume, speed up at p.drv.accel, A37)
+% until v_cmd. Distance is exact even when the target is reached part-way
+% through the step.
 dt = p.sim.dt;  a = p.drv.decel;
-if v <= v_cmd                               % no braking needed (driver never speeds up)
+if v == v_cmd
     v_new = v;  ds = v * dt;
+    return;
+end
+if v < v_cmd                                % only after a resume (5d)
+    a = p.drv.accel;
+    tau = (v_cmd - v) / a;
+    if tau >= dt
+        v_new = v + a * dt;  ds = v * dt + 0.5 * a * dt^2;
+    else
+        v_new = v_cmd;  ds = v * tau + 0.5 * a * tau^2 + v_cmd * (dt - tau);
+    end
     return;
 end
 tau = (v - v_cmd) / a;                      % time needed to reach the target
@@ -110,6 +129,8 @@ if ~isempty(drv.pend_n)
     end
 elseif drv.v > drv.v_cmd
     ph = c.DECEL;
+elseif drv.v < drv.v_cmd
+    ph = c.ACCEL;
 elseif drv.v_cmd <= 0
     ph = c.STOPPED;
 elseif drv.v_cmd <= p.drv.crawl_speed
