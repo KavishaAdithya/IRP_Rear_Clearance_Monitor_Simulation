@@ -39,7 +39,7 @@ Project instruction: ignore any doc that is not a CA submission.
 1. Use only numbers from CA2 or Guide section 9 decisions. Do not invent parameters. Flag a missing one as an assumption (A##) and log it in `p.assumptions`.
 2. Simulated rain, night and flat-wall behaviour are assumptions, not evidence.
 3. The monitor must see only sensor readings, never the true gaps.
-4. Every assumption goes in `p.assumptions` (A1-A4, A6-A38; there is no A5). Every decision goes in `p.decisions` (D1-D17). Both live in `parameters/default_params.m`.
+4. Every assumption goes in `p.assumptions` (A1-A4, A6-A38; there is no A5). Every decision goes in `p.decisions` (D1-D18). Both live in `parameters/default_params.m`.
 
 ## 5. Binding user decisions
 
@@ -63,6 +63,8 @@ Project instruction: ignore any doc that is not a CA submission.
 - D15: during the dark lamp at start-up the driver keeps the approach speed.
 - D16 (step 5d): lateral stop = stop, straighten, resume. On the first lateral stop (red steady) the driver stops; at standstill psi = gamma = 0 about the near rear corner, gap unchanged (A35); after 1.2 s (A36) he reverses at crawl (speed-up 5 m/s^2, A37) under the steady red (A34, to clear with S4/supervisor). Only rear stop (red 2 Hz) or degraded ends the run. One correction per run. Start y0 drawn uniform from `start_y0_range` (A38): 0.5 m to 0.502 + about 15.5 f. Docked gap = outcome, about 0.5 - f x 0.647 (0.42-0.50 m). `p.drv.lat_stop_rule = 'correct'`; S5c sets `'halt'` (5c behaviour).
 - D17: lamp priority rear stop > degraded > lateral stop > rear caution > lateral caution > clear (a fault must not hide behind the steady red the truck now reverses under).
+- D18 (step 6): R1/R2 latency from the MEASURED crossing (first of the 2 confirming LiDAR scans, or the first ranger filtered reading below), to the first step the lamp covers; <= 0.5 s, separate from the grey zone. True-crossing latency and overshoot reported. Degraded covers all warnings in scoring. Contact = rear or lateral gap 0 (run ends on side contact too).
+- Start-range lower limit stays 0.5 m (user, 2026-12-16): starts just above it reach the stop at approach speed (CA2 Table 10 4 km/h row); reported.
 - CA2 Table 09: amber steady = lateral caution, amber 2 Hz = rear caution, red steady = lateral stop, red 2 Hz = rear stop, amber/red 1 Hz = degraded.
 - Code-guide annotations: skip them (user, 2026-12-16).
 
@@ -93,8 +95,8 @@ Project instruction: ignore any doc that is not a CA submission.
 - `model/`: `bay_geometry`, `truck_kinematics`, `align_start_y0`, `container_geometry`, `driver_model`, `lamp_to_event`, `simulate_run` (`run.closed_loop` = lamp drives the driver; D16 correction state machine, `out.corr`, `out.n_corr`, `out.off_target`), `start_y0_range` (D16 start range).
 - `sensors/`: `ray_cast`, `ranger_model`, `lidar_model`, `scene_segments`, `sensor_realisation`.
 - `monitor/`: `monitor_init`, `preprocess`, `estimate_gaps`, `warning_logic`, `monitor_step` (one step, used by replay and closed loop), `monitor_replay`.
-- `analysis/`: `bool_runs`, `last_true_run`, `coverage_map`, `coverage_holes`, `coverage_pose`, `plot_run`.
-- `experiments/`: check scripts (O1, S3, S4a-S4e, S5a-S5d). Each prints PASS/FAIL checks. Helpers in `analysis/` (`s5b_*`, `s5c_run`, `s5d_run`, `lamp_covers`).
+- `analysis/`: `bool_runs`, `last_true_run`, `coverage_map`, `coverage_holes`, `coverage_pose`, `plot_run` (lamp-coloured path for closed loop), `score_run` (step 6 scorer, reads the log only; uses `out.mon`, the monitor readings logged in closed loop), `rule_of_three` (incl. exact Clopper-Pearson bound), `animate_run`, `lamp_colour`, `s6_synth` (made-up logs for S6).
+- `experiments/`: check scripts (O1, S3, S4a-S4e, S5a-S5d, S6). Each prints PASS/FAIL checks. Helpers in `analysis/` (`s5b_*`, `s5c_run`, `s5d_run`, `lamp_covers`).
 - `results/`: figures written by experiments.
 - `docs/code_guide.html`: interactive code guide (see section 9).
 - `tools/`: guide build tooling.
@@ -110,7 +112,8 @@ Project instruction: ignore any doc that is not a CA submission.
    - 5b warning logic: done in Octave. `monitor/warning_logic.m`, lamp output from `monitor_replay` (E.lamp), `experiments/S5b_warning_logic.m` (49 checks, about 5 min in Octave; helpers `analysis/s5b_*.m`, `lamp_covers.m`). **MATLAB confirmed by the user (2026-12-16).**
    - 5c lamp feeds driver: done in Octave. `experiments/S5c_closed_loop.m` (40 checks, about 9 min in Octave). **MATLAB confirmed by the user (2026-12-16).**
    - 5d stop, straighten, resume (D16, D17): done in Octave. `experiments/S5d_correct_and_resume.m` (helper `analysis/s5d_run.m`; about 15 min in Octave). S5d 69 checks; S5b gained a D17 priority check (50 checks). **MATLAB confirmed by the user (2026-12-16).**
-6. Scoring. 7. O2 sweep. 8. Monte Carlo, 600 runs (O6). 9. Fault injection (O7). 10. Stress (O8). 11. Reliability (O9). 12. Report.
+6. Scoring: done in Octave. `experiments/S6_scoring.m` (48 checks, about 2 min in Octave): forced false / miss / contact / grey / latency on made-up logs, rule of three, 4 real closed-loop runs, plot_run + animate_run figures. **The user's MATLAB output is still unconfirmed**; by-eye check: `animate_run(out, p)` on a run.
+7. O2 sweep. 8. Monte Carlo, 600 runs (O6). 9. Fault injection (O7). 10. Stress (O8). 11. Reliability (O9). 12. Report.
 
 ## 9. Open issues
 
@@ -119,7 +122,8 @@ Project instruction: ignore any doc that is not a CA submission.
 - **S5d results (D16):** error-free: typical docks at 0.458 m lateral, worst 0.408 m (both = hand), final rear 0.415 m, overhang 0.156 / 0.106 m. Starts 0.9-1.4 m dock at 0.446-0.463 m (reading bias varies along the bay). f = 0 truck now docks (rear 0.39-0.44 m). Start 0.10 m above the limit: off-target (overhang 0.299 m). 20 realistic runs with drawn starts: no contact, zero false/missed, overhang <= 0.198 m, no degraded from the heading jump.
 - **MATLAB confirmation (2026-12-16):** S5a 22/22, S5b 50/50, S5c 40/40, S5d 69/69. Hand-number checks identical to Octave; random-draw parts differ (different generators) but pass. MATLAB S5d part G: worst truck smallest docked gap 0.186 m at start 0.506 m (stop reached at approach speed); consistent with CA2 Table 10 4 km/h row (closing 0.334 m, margin +0.016 m). Suggest keeping the start lower limit at 0.5 m and reporting these. Typical strict counts: 3 false, 6 missed lateral (grey zone, pass). `p.version` still reads 2026-11-21: bump before final runs.
 - **Latency finding (S5d):** a mid-bay lateral stop at crawl is 600-810 ms after the TRUE crossing error-free, up to 1180 ms realistic, but 222-224 ms after the MEASURED crossing (R2 is worded on the measured gap). Cause: the corner reads 1-2 cm high and the lateral gap closes only f x 0.28 m/s. True gap when the stop shows is at most 6.2 cm below the line (R3 15 cm). S5d checks the measured latency and the R3 overshoot; step 6 scoring must settle which latency R1/R2 use.
-- **Start range lower bound (S5d, for step 8):** starts just above 0.5 m reach the stop line before the truck is at crawl (start 0.53 m, worst truck: docked 0.22 m; start 0.45 m: 0.30 m). CA2 §6.1 sizes the stop for crawl. User to decide: keep lo = 0.5 m, or raise it to 0.5 + f x (slow-down distance, about 2.4 m) so every truck is at crawl at the stop.
+- **Start range lower bound (S5d):** DECIDED keep 0.5 m. Starts just above 0.5 m reach the stop line before the truck is at crawl (MATLAB: start 0.506 m, worst truck, docked 0.186 m), as CA2 Table 10's 4 km/h row predicts. Report them.
+- **S6 notes:** S5b-S5d still use their light scorer (`s5b_score_lamp`); switching them to `score_run` is a later cleanup, ask first. In real runs the lateral stop is a strict-missed / grey event (true latency 0.54-0.81 s) but passes under D18.
 - **Latency finding (S5b):** from the moment a scan samples the gap, the LiDAR path is 224-232 ms (inside Table 13's 270 ms). From the TRUE crossing it is 300-360 ms error-free and up to 400 ms realistic, because Table 13 omits the wait until the beam next passes (0-100 ms) and the corner reads about 2 cm high. Still inside R1/R2's 0.5 s; watch it in the 600-run batch.
 - `align_start_y0`: open loop exact (one pass); closed loop iterates (D13, usually 2 passes).
 - `driver_model` takes the allowance as input: 0.5 s scripted open loop (O1 keeps CA2's numbers), 0 in closed loop (D11).

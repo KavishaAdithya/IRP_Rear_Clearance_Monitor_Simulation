@@ -451,6 +451,7 @@ p.decisions = {
  'D15', 'During the dark lamp at start-up (about 0.2 s, A33) the driver keeps the approach speed; CA2 has no wait-for-green step (user decision, 2026-12-16).';
  'D16', 'Lateral stop = stop, straighten, resume (user decision, 2026-12-16; A34-A37). Start y0 is drawn (A38), not back-solved; the docked gap is an outcome: about 0.5 - f x (crawl stopping distance), 0.42-0.50 m, overhang <= 0.20 m. Fixes the near-straight case (f near 0 stopped 10.5 m short under 5c). p.drv.lat_stop_rule = ''correct''; S5c keeps ''halt'' (its 5c evidence stands).';
  'D17', 'Lamp priority: rear stop, degraded, lateral stop, rear caution, lateral caution, clear (user decision, 2026-12-16). Under D16 the truck reverses under a steady red, so a fault must not be hidden behind the lateral stop.';
+ 'D18', 'Scoring (step 6, score_run; user decision 2026-12-16). R1/R2 latency is counted from the MEASURED crossing, as CA2 words R2 ("when the measured gap falls below"): the sample time of the first of the 2 confirming LiDAR scans, or the first step a ranger''s N = 4 filtered reading is below the threshold, whichever is first; to the first step the lamp covers the warning; <= 0.5 s, checked separately from the grey zone (Guide §6). The latency from the TRUE crossing and the overshoot past the line are reported (CA2 §6.6 does not say which crossing). Degraded covers all four warnings (D12). Contact = true rear OR lateral gap reaches 0; the run also ends on side contact.';
 };
 
 

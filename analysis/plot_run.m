@@ -2,6 +2,9 @@ function fig = plot_run(out, p, file_out)
 % plot_run  Plan view of one run. Inputs: out (from simulate_run), p, optional
 %   PNG file name. Output: figure handle. Shows wall, platform, start and end
 %   container outline, rear-corner path, event points and threshold lines.
+%   Closed-loop runs (step 6): the rear-corner path is also drawn in the lamp
+%   colour shown at each point (lamp_colour, CA2 Table 09), and the lateral
+%   stop, straightening (D16) and resume points are marked.
 
 bay = bay_geometry(p);
 lg = out.log;  run = out.run;
@@ -22,6 +25,7 @@ plot(g0.outline(:, 1), g0.outline(:, 2), 'b--', 'LineWidth', 1.2);
 plot(g1.outline(:, 1), g1.outline(:, 2), 'b-',  'LineWidth', 1.8);
 plot(lg.x, lg.y, 'k-', 'LineWidth', 1.5);
 draw_events(out);
+if any(~isnan(lg.lamp)), draw_lamp_path(lg, p); end
 hold off;
 
 axis equal;  box on;  grid on;
@@ -72,13 +76,31 @@ plot(xp + p.thr.rear_stop    * [1 1], [yw y_top], ':', 'Color', [0.85 0 0], 'Lin
 end
 
 
+function draw_lamp_path(lg, p)
+% Rear-corner path in the lamp colour, one dot every 0.1 s (closed loop).
+for k = 1:10:numel(lg.t)
+    plot(lg.x(k), lg.y(k), '.', 'Color', lamp_colour(lg.lamp(k), p), 'MarkerSize', 10);
+end
+kc = find(lg.corr == 2, 1);
+if ~isempty(kc)
+    plot(lg.x(kc), lg.y(kc), 'kp', 'MarkerFaceColor', 'w', 'MarkerSize', 12);
+    text(lg.x(kc), lg.y(kc) - 0.35, 'straightened', 'HorizontalAlignment', 'center');
+end
+end
+
+
 function draw_events(out)
-% Mark where each caution or stop event was given.
+% Mark where each caution, stop, lateral stop or resume event was given.
 for i = 1:numel(out.event_log)
     e = out.event_log(i);
-    if strcmp(e.type, 'stop'), c = [0.85 0 0]; else, c = [1 0.6 0]; end
+    switch e.type
+        case {'stop', 'lat_stop'}, c = [0.85 0 0];
+        case 'resume',             c = [0 0.65 0];
+        otherwise,                 c = [1 0.6 0];
+    end
     plot(e.x, e.y, 'o', 'MarkerFaceColor', c, 'MarkerEdgeColor', 'k', 'MarkerSize', 8);
-    text(e.x, e.y + 0.6, sprintf('%s event', e.type), 'HorizontalAlignment', 'center');
+    dy = 0.6;  if strcmp(e.type, 'resume'), dy = 1.1; end      % keep labels apart at the lateral stop
+    text(e.x, e.y + dy, sprintf('%s event', strrep(e.type, '_', ' ')), 'HorizontalAlignment', 'center');
 end
 end
 

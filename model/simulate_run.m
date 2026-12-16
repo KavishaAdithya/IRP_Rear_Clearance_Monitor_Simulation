@@ -16,7 +16,11 @@ function out = simulate_run(p, run)
 %   caution -> crawl, first stop or degraded -> stop (D12). The driver reacts
 %   1.8 s after the lamp (no 0.5 s allowance, D11). Needs run.sensors = true;
 %   scripted events are refused, so the truth cannot reach the driver.
-%   The lamp is logged in out.log.lamp (NaN when the loop is open).
+%   The lamp is logged in out.log.lamp (NaN when the loop is open). The
+%   monitor's own readings are kept in out.mon (closed loop only, same field
+%   names as monitor_replay's E) so score_run can find the MEASURED crossing
+%   without re-running the monitor: t, lamp, w_rng_c, w_rng_s (K x 4 ranger
+%   flags before delay), scan_t, scan_k, lid_ok, rear_gap, corner_gap, t_meas.
 %   p.drv.lat_stop_rule = 'correct' (step 5d, D16): the first lateral stop
 %   makes the driver stop; at standstill the heading is straightened (psi =
 %   gamma = 0, about the near rear corner, A35); after p.drv.resume_delay the
@@ -58,7 +62,7 @@ sl = new_scan_log(run.sensors, nmax, p);
 k = 1;
 [lg, sl] = log_step(lg, sl, k, 0, state, drv, run, bay, p);
 lg.corr(k) = cs;
-if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
+if run.closed_loop, [mon, lg, sl] = monitor_at(mon, lg, sl, k, p); end
 out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
 
 while true
@@ -92,11 +96,18 @@ while true
     k = k + 1;
     [lg, sl] = log_step(lg, sl, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
     lg.corr(k) = cs;
-    if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
+    if run.closed_loop, [mon, lg, sl] = monitor_at(mon, lg, sl, k, p); end
 end
 
 out.log = trim_log(lg, k);
 out.scans = trim_scans(sl);
+if run.closed_loop
+    ns = sl.n;
+    out.mon = struct('t', out.log.t, 'lamp', out.log.lamp, 'w_rng_c', out.log.w_rng_c, ...
+                     'w_rng_s', out.log.w_rng_s, 'scan_t', sl.t(1:ns), 'scan_k', sl.k(1:ns), ...
+                     'lid_ok', sl.est.lid_ok(1:ns), 'rear_gap', sl.est.rear_gap(1:ns), ...
+                     'corner_gap', sl.est.corner_gap(1:ns), 't_meas', sl.est.t_meas(1:ns));
+end
 out.reason = reason;
 out.contact = strcmp(reason, 'contact');
 out.run = run;
@@ -118,7 +129,8 @@ z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
             'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
-            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1), 'corr', z);
+            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1), 'corr', z, ...
+            'w_rng_c', false(n, n_rng), 'w_rng_s', false(n, n_rng));
 end
 
 
@@ -132,6 +144,8 @@ sl.range = NaN(ns, p.lid.points_per_scan, 'single');
 sl.angle = (0:p.lid.points_per_scan-1) * (2 * pi / p.lid.points_per_scan);
 sl.t_offset = zeros(1, p.lid.points_per_scan);
 sl.ang_off = zeros(ns, 1);   % step 4d: grid offset of each scan; sample angle = angle + ang_off
+z = NaN(ns, 1);              % step 6: monitor estimate of each scan (closed loop only)
+sl.est = struct('lid_ok', false(ns, 1), 'rear_gap', z, 'corner_gap', z, 't_meas', z);
 end
 
 
@@ -204,12 +218,14 @@ end
 
 
 function reason = end_reason(lg, k, drv, final, p)
-% Run ends on contact, standstill after the final stop (final = true; in
+% Run ends on contact (rear or side, step 6), standstill after the final stop (final = true; in
 % closed loop only once a rear stop / degraded, or under 'halt' any stop, has
 % been sent), or the time guard.
 reason = '';
 if lg.rear_gap(k) <= p.score.contact_gap
     reason = 'contact';
+elseif lg.lat_gap(k) <= p.score.contact_gap
+    reason = 'contact';                          % side touches the wall (step 6)
 elseif final && drv.v <= 0 && drv.v_cmd <= 0
     reason = 'stopped';
 elseif lg.t(k) >= p.sim.t_max - 0.5 * p.sim.dt
@@ -218,7 +234,7 @@ end
 end
 
 
-function [mon, lg] = monitor_at(mon, lg, sl, k, p)
+function [mon, lg, sl] = monitor_at(mon, lg, sl, k, p)
 % Closed loop: run the monitor on this step's sensor readings only (the
 % ranger frame just logged and the scan delivered at this step, if any).
 scan = [];
@@ -228,6 +244,12 @@ if sl.n > 0 && sl.k(sl.n) == k
 end
 [mon, st] = monitor_step(mon, lg.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p);
 lg.lamp(k) = st.wo.lamp;
+lg.w_rng_c(k, :) = st.wo.rng_on(1, :);  lg.w_rng_s(k, :) = st.wo.rng_on(2, :);
+if ~isempty(st.est)
+    e = st.est;  i = sl.n;
+    sl.est.lid_ok(i) = e.lid_ok;  sl.est.rear_gap(i) = e.rear_gap;
+    sl.est.corner_gap(i) = e.corner_gap;  sl.est.t_meas(i) = e.t_meas;
+end
 end
 
 
