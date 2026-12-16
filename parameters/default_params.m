@@ -85,6 +85,10 @@ p.drv.system_allowance   = 0.5;
 p.drv.reaction_time      = 1.2;     
 p.drv.brake_lag          = 0.6;      
 p.drv.total_response     = 2.3;      % 0.5 + 1.2 + 0.6
+% Closed loop (step 5c): the event is the lamp itself, so no system allowance;
+% the monitor delay (80-400 ms) is simulated. DECISION D11
+p.drv.lamp_allowance     = 0;
+p.drv.lamp_response      = p.drv.reaction_time + p.drv.brake_lag;   % 1.8 s
 p.drv.decel              = 5.0;     
 
 
@@ -422,6 +426,10 @@ p.decisions = {
  'D9', 'Container docks with a 0.5 m lateral gap (p.dock.lat_gap_target) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders: forklift 2.2 m wide (user decision, 2026-12-16). align_start_y0 back-solves the start y for this gap. A true 0.5 m gap sits on the lateral stop threshold, so a stop may still show at the dock (grey zone, Guide §6).';
  'D10', 'Lamp priority when several states are active (CA2 Table 09 does not say): rear stop, lateral stop, degraded, rear caution, lateral caution, clear (user decision, 2026-12-16). Stops first: the clearest instruction while the other gap may still be valid. Rear before lateral: the rear margin is thinnest (3 cm, §6.3). LiDAR warnings need 2 agreeing scans to switch on AND off (§6.9); a scan with no rear face neither counts nor breaks the run of 2.';
  'D11', 'Driver reaction after the lamp is 1.2 s + 0.6 s brake lag = 1.8 s. The 0.5 s system allowance in CA2 §6.1-6.2 is replaced in closed loop (step 5c) by the modelled monitor delay (Table 13: 80 ms ranger path, 270 ms LiDAR path, incl. 20 ms lamp). Logged in 5b; used from 5c.';
+ 'D12', 'Closed loop: the driver treats "degraded" as stop (user decision, 2026-12-16). CA2 does not say; degraded means a gap has no valid sensor and §9 never shows clear then, so the safe act is to stop and hand over to the banksman. Matters from step 9 (faults).';
+ 'D13', 'Closed loop start position: align_start_y0 back-solves y0 on the error-free closed-loop run (nominal sensors, LiDAR phase 0), iterating until it ends at the 0.5 m docked gap within 1 mm (user decision, 2026-12-16). Noisy runs from that start end near, not exactly at, 0.5 m (a driver aims for a spot but does not hit it exactly); S5c reports the spread.';
+ 'D14', 'A truck with f < 0.0625 starts inside lateral caution (start gap 0.5 + 16 f < 1.5 m), so the lamp is amber from about 0.2 s and the driver crawls the whole way. Accepted as correct R1.2 behaviour and reported; usability point for S1/S4 (user decision, 2026-12-16).';
+ 'D15', 'During the dark lamp at start-up (about 0.2 s, A33) the driver keeps the approach speed; CA2 has no wait-for-green step (user decision, 2026-12-16).';
 };
 
 

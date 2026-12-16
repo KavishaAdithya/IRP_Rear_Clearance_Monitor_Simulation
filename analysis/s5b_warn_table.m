@@ -17,7 +17,7 @@ d_lid = round((p.lat.resid_lidar + p.lat.lamp) / dt);
 d_rng = round((p.lat.resid_ranger + p.lat.lamp) / dt);
 W = NaN(4, 7);
 for j = 1:4
-    kc = find(tru(:, j) < thr(j), 1);
+    kc = find(tru(:, j) < thr(j) - 1e-9, 1);      % 1 nm: ignore round-off at the dock
     if isempty(kc) || kc == 1, continue; end            % no crossing inside the run
     hand = Inf;  t_m = NaN;
     ok = find(E.lid_ok);  b = est{j}(ok) < thr(j);

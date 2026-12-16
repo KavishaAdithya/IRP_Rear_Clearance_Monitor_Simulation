@@ -11,22 +11,42 @@ function out = simulate_run(p, run)
 %   run.lid_phase (optional, realistic LiDAR only): integer 0-9, the step in each
 %   10-step cycle at which a scan is delivered (timing phase, sweep S6). The
 %   first scan is delivered once a full rotation (10 steps) has been logged.
+%   run.closed_loop (default false, step 5c): the monitor (monitor_step) runs
+%   on each step's sensor readings and its lamp drives the driver: first
+%   caution -> crawl, first stop or degraded -> stop (D12). The driver reacts
+%   1.8 s after the lamp (no 0.5 s allowance, D11). Needs run.sensors = true;
+%   scripted events are refused, so the truth cannot reach the driver.
+%   The lamp is logged in out.log.lamp (NaN when the loop is open).
 
 if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
 if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
 if ~isfield(run, 'lid_phase') || isempty(run.lid_phase), run.lid_phase = 0; end
+if ~isfield(run, 'closed_loop') || isempty(run.closed_loop), run.closed_loop = false; end
+if ~isfield(run, 'events'), run.events = struct('type', {}, 'trigger', {}, 'value', {}); end
+if run.closed_loop
+    assert(run.sensors, 'simulate_run: closed loop needs run.sensors = true.');
+    assert(isempty(run.events), 'simulate_run: closed loop takes no scripted events (lamp only).');
+end
 bay = bay_geometry(p);
 
 state = struct('x', run.x0, 'y', run.y0, 'psi', run.psi, 'gamma', run.gamma);
-drv = driver_model('init', p, run.v0);
+if run.closed_loop
+    drv = driver_model('init', p, run.v0, p.drv.lamp_allowance);   % D11
+    mon = monitor_init(p);
+else
+    drv = driver_model('init', p, run.v0);
+    mon = [];
+end
 ev = run.events;
 fired = false(1, numel(ev));
+lamp_fired = [false, false];                    % [caution, stop] already sent to the driver
 
 nmax = round(p.sim.t_max / p.sim.dt) + 1;
 lg = new_log(nmax, p.rng.n);
 sl = new_scan_log(run.sensors, nmax, p);
 k = 1;
 [lg, sl] = log_step(lg, sl, k, 0, state, drv, run, bay, p);
+if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
 out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
 
 while true
@@ -34,11 +54,16 @@ while true
     if ~isempty(reason), break; end
 
     % Event check uses the state at the start of the step.
-    [name, fired, out.event_log] = check_events(ev, fired, lg, k, out.event_log, p);
+    if run.closed_loop
+        [name, lamp_fired, out.event_log] = lamp_event(lg, k, lamp_fired, out.event_log, p);
+    else
+        [name, fired, out.event_log] = check_events(ev, fired, lg, k, out.event_log, p);
+    end
     [drv, ds] = driver_model('step', p, drv, name);
     state = truck_kinematics(state, ds, p);
     k = k + 1;
     [lg, sl] = log_step(lg, sl, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
+    if run.closed_loop, [mon, lg] = monitor_at(mon, lg, sl, k, p); end
 end
 
 out.log = trim_log(lg, k);
@@ -60,7 +85,7 @@ z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
             'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
-            'rng_amp', zr, 'rng_status', zr);
+            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1));
 end
 
 
@@ -154,6 +179,29 @@ elseif drv.v <= 0 && drv.v_cmd <= 0
     reason = 'stopped';
 elseif lg.t(k) >= p.sim.t_max - 0.5 * p.sim.dt
     reason = 'timeout';
+end
+end
+
+
+function [mon, lg] = monitor_at(mon, lg, sl, k, p)
+% Closed loop: run the monitor on this step's sensor readings only (the
+% ranger frame just logged and the scan delivered at this step, if any).
+scan = [];
+if sl.n > 0 && sl.k(sl.n) == k
+    scan = struct('range', sl.range(sl.n, :), 'angle', sl.angle + sl.ang_off(sl.n), ...
+                  't_offset', sl.t_offset);
+end
+[mon, st] = monitor_step(mon, lg.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p);
+lg.lamp(k) = st.wo.lamp;
+end
+
+
+function [name, lf, elog] = lamp_event(lg, k, lf, elog, p)
+% Closed loop: driver event from the lamp shown at this step (lamp_to_event).
+[name, lf] = lamp_to_event(lg.lamp(k), lf, p);
+if ~isempty(name)
+    elog(end+1) = struct('type', name, 't', lg.t(k), 'x', lg.x(k), ...
+                         'y', lg.y(k), 'rear_gap', lg.rear_gap(k));
 end
 end
 

@@ -39,7 +39,7 @@ Project instruction: ignore any doc that is not a CA submission.
 1. Use only numbers from CA2 or Guide section 9 decisions. Do not invent parameters. Flag a missing one as an assumption (A##) and log it in `p.assumptions`.
 2. Simulated rain, night and flat-wall behaviour are assumptions, not evidence.
 3. The monitor must see only sensor readings, never the true gaps.
-4. Every assumption goes in `p.assumptions` (A1-A4, A6-A33; there is no A5). Every decision goes in `p.decisions` (D1-D11). Both live in `parameters/default_params.m`.
+4. Every assumption goes in `p.assumptions` (A1-A4, A6-A33; there is no A5). Every decision goes in `p.decisions` (D1-D15). Both live in `parameters/default_params.m`.
 
 ## 5. Binding user decisions
 
@@ -57,6 +57,10 @@ Project instruction: ignore any doc that is not a CA submission.
 - D11: driver reaction after the lamp is 1.8 s (1.2 + 0.6); the 0.5 s system allowance is replaced in 5c by the modelled monitor delay (Table 13).
 - A32: warning_logic adds only the rest of Table 13: 50 ms LiDAR, 10 ms ranger, + 20 ms lamp (the model already makes the 2nd-scan wait and the 40 ms averaging). The "gap missing" signal gets only the 20 ms lamp delay.
 - A33: lamp dark (p.lamp.OFF = -1) until both gaps are first known (about 0.2 s).
+- D12: closed loop, the driver treats degraded as stop.
+- D13: closed-loop start y0 is back-solved on the error-free closed-loop run (nominal sensors, phase 0) to end at 0.5 m within 1 mm; noisy runs from that start end within about +-2 mm (S5c).
+- D14: trucks with f < 0.0625 start inside lateral caution and crawl the whole way; accepted (R1.2), reported, usability point for S1/S4.
+- D15: during the dark lamp at start-up the driver keeps the approach speed.
 - Code-guide annotations: skip them (user, 2026-12-16).
 
 ## 6. Frames and key numbers
@@ -83,11 +87,11 @@ Project instruction: ignore any doc that is not a CA submission.
 ## 7. Repo layout
 
 - `parameters/default_params.m`: all parameters, assumptions, decisions.
-- `model/`: `bay_geometry`, `truck_kinematics`, `align_start_y0`, `container_geometry`, `driver_model`, `simulate_run`.
+- `model/`: `bay_geometry`, `truck_kinematics`, `align_start_y0`, `container_geometry`, `driver_model`, `lamp_to_event`, `simulate_run` (`run.closed_loop` = lamp drives the driver).
 - `sensors/`: `ray_cast`, `ranger_model`, `lidar_model`, `scene_segments`, `sensor_realisation`.
-- `monitor/`: `monitor_init`, `preprocess`, `estimate_gaps`, `monitor_replay`.
+- `monitor/`: `monitor_init`, `preprocess`, `estimate_gaps`, `warning_logic`, `monitor_step` (one step, used by replay and closed loop), `monitor_replay`.
 - `analysis/`: `bool_runs`, `last_true_run`, `coverage_map`, `coverage_holes`, `coverage_pose`, `plot_run`.
-- `experiments/`: check scripts (O1, S3, S4a-S4e, S5a). Each prints PASS/FAIL checks.
+- `experiments/`: check scripts (O1, S3, S4a-S4e, S5a-S5c). Each prints PASS/FAIL checks. Helpers in `analysis/` (`s5b_*`, `s5c_run`, `lamp_covers`).
 - `results/`: figures written by experiments.
 - `docs/code_guide.html`: interactive code guide (see section 9).
 - `tools/`: guide build tooling.
@@ -101,15 +105,16 @@ Project instruction: ignore any doc that is not a CA submission.
 5. Monitor:
    - 5a estimates: done (commit 7ea49cd). `experiments/S5a_monitor_estimates.m` has 22 checks and takes about 40 s in Octave. **The user's MATLAB output for it is still unconfirmed.**
    - 5b warning logic: done in Octave. `monitor/warning_logic.m`, lamp output from `monitor_replay` (E.lamp), `experiments/S5b_warning_logic.m` (49 checks, about 5 min in Octave; helpers `analysis/s5b_*.m`, `lamp_covers.m`). **The user's MATLAB output is still unconfirmed.**
-   - 5c lamp feeds driver: not started.
+   - 5c lamp feeds driver: done in Octave. `experiments/S5c_closed_loop.m` (40 checks, about 9 min in Octave). **The user's MATLAB output is still unconfirmed.**
 6. Scoring. 7. O2 sweep. 8. Monte Carlo, 600 runs (O6). 9. Fault injection (O7). 10. Stress (O8). 11. Reliability (O9). 12. Report.
 
 ## 9. Open issues
 
-- **Before 5c:** S5b confirms the early lateral stop is gone. A grey-zone lateral stop showed near the dock in 2 of 10 typical realistic runs (true gap 0.536 m). The typical run starts inside lateral caution (1.474 m), so in closed loop the driver would crawl the whole way (R1.2); raise when 5c starts.
+- **S5c results:** closed loop, 20 realistic runs: no contact, zero false/missed, latency <= 400 ms, final rear gap 0.39-0.43 m (CA2 §6.2: 0.20-0.50), final lateral 0.498-0.502 m. 1 of 10 typical runs was stopped by a grey-zone lateral stop near the dock. Typical run crawls about 47 s (D14).
+- **For step 7/8 (D9 effects):** (1) the lateral caution always comes before the rear caution (needs f > 0.27 otherwise; max 0.125), so the §6.3 3 cm rear caution-to-crawl margin is never exercised. (2) Straight approaches (f near 0) sit on the 0.5 m lateral stop line: in S5c part D (f = 0) L4 lights the lateral stop at x = 11 m and the truck stops 10.5 m short of the platform. Any f < 0.0094 stays in the grey zone the whole run. The user must decide before the Monte Carlo (e.g. the yaw range or the dock target).
 - **Latency finding (S5b):** from the moment a scan samples the gap, the LiDAR path is 224-232 ms (inside Table 13's 270 ms). From the TRUE crossing it is 300-360 ms error-free and up to 400 ms realistic, because Table 13 omits the wait until the beam next passes (0-100 ms) and the corner reads about 2 cm high. Still inside R1/R2's 0.5 s; watch it in the 600-run batch.
-- `align_start_y0` is exact only while no event depends on y. Revisit before 5c.
-- `driver_model` text says a 0.5 s allowance will be dropped in 5c. Remove that text if the user asks.
+- `align_start_y0`: open loop exact (one pass); closed loop iterates (D13, usually 2 passes).
+- `driver_model` takes the allowance as input: 0.5 s scripted open loop (O1 keeps CA2's numbers), 0 in closed loop (D11).
 - Phase 2 and 3 guide explanations were written from reading the code. Their numbers were not re-run in Octave.
 
 ## 10. Code guide (interactive HTML)

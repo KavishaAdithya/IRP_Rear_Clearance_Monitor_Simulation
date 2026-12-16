@@ -1,14 +1,20 @@
 function [drv, ds] = driver_model(mode, p, varargin)
-% driver_model  Driver speed control. Inputs: mode 'init' (p, v0) or 'step'
-%   (p, drv, event) where event is '', 'caution' or 'stop'; mode 'phases' (p)
-%   returns the phase codes. Outputs: driver struct drv, distance ds this step.
+% driver_model  Driver speed control. Inputs: mode 'init' (p, v0 [, allowance])
+%   or 'step' (p, drv, event) where event is '', 'caution' or 'stop'; mode
+%   'phases' (p) returns the phase codes. Outputs: driver struct drv, distance
+%   ds this step.
+%   allowance [s]: system allowance before the driver's reaction starts.
+%   Default p.drv.system_allowance (0.5 s, CA2 §6.1-6.2): scripted open-loop
+%   runs, where the event marks the true crossing. Closed loop (step 5c) passes
+%   0: the event is the lamp itself, so only reaction + brake lag remain (D11).
 
 ds = 0;
 switch mode
     case 'phases'
         drv = phase_codes();
     case 'init'
-        drv = init_driver(p, varargin{1});
+        if numel(varargin) >= 2, allow = varargin{2}; else, allow = p.drv.system_allowance; end
+        drv = init_driver(p, varargin{1}, allow);
     case 'step'
         [drv, ds] = step_driver(p, varargin{1}, varargin{2});
     otherwise
@@ -30,16 +36,16 @@ ph.names = {'approach', 'allowance', 'reaction', 'brake lag', 'decel', 'crawl', 
 end
 
 
-function drv = init_driver(p, v0)
-% Start at speed v0 with no pending events.
+function drv = init_driver(p, v0, allow)
+% Start at speed v0 with no pending events; allow = system allowance [s].
 drv.v        = v0;      % current speed [m/s]
 drv.v_cmd    = v0;      % speed the driver is currently aiming for
 drv.pend_tgt = [];      % target speed of each event still in its response delay
 drv.pend_n   = [];      % steps since each pending event
 % Response delay split into steps (counting steps avoids round-off in time).
-drv.n_allow = round(p.drv.system_allowance / p.sim.dt);
-drv.n_react = round((p.drv.system_allowance + p.drv.reaction_time) / p.sim.dt);
-drv.n_total = round((p.drv.system_allowance + p.drv.reaction_time + p.drv.brake_lag) / p.sim.dt);
+drv.n_allow = round(allow / p.sim.dt);
+drv.n_react = round((allow + p.drv.reaction_time) / p.sim.dt);
+drv.n_total = round((allow + p.drv.reaction_time + p.drv.brake_lag) / p.sim.dt);
 drv.phase   = phase_now(drv, p);
 end
 

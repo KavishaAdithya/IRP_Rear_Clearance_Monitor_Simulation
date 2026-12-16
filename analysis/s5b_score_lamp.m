@@ -16,7 +16,7 @@ for j = 1:4
     shown = E.lamp == own(j);
     s.false  = s.false  + sum(shown & tru(:, j) > thr(j) + R3);
     s.false_strict = s.false_strict + sum(shown & tru(:, j) > thr(j));
-    kc = find(tru(:, j) < thr(j), 1);
+    kc = find(tru(:, j) < thr(j) - 1e-9, 1);      % 1 nm: ignore round-off at the dock
     if isempty(kc), late = false(size(t)); else, late = t >= t(kc) + p.lat.warning_max; end
     s.missed = s.missed + sum(late & ~C(:, j) & tru(:, j) < thr(j) - R3);
     s.missed_strict = s.missed_strict + sum(late & ~C(:, j) & tru(:, j) < thr(j));
