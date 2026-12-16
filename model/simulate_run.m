@@ -49,7 +49,8 @@ out.run = run;
 [s, f] = truck_kinematics(state, 0, p); %#ok<ASGLU>  only need f
 out.f = f;
 g_end = container_geometry(state, run.L, p);
-out.aligned = g_end.aligned;            % both rear corners within platform width
+out.aligned = g_end.aligned;            % near corner on platform, overhang <= limit (D9)
+out.overhang = g_end.overhang;          % far rear corner past the platform far edge [m]
 end
 
 

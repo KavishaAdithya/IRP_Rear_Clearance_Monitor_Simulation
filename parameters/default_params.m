@@ -45,16 +45,14 @@ p.veh.container_len_40ft = 12.192;   %  Standards
 p.veh.container_lengths  = [p.veh.container_len_20ft, p.veh.container_len_40ft];
 p.veh.container_width    = 2.438;    %  Standards
 
-% Width-wise docking: container centred on the platform width.
-p.dock.clearance  = (p.site.platform_width - p.veh.container_width) / 2;  % 0.151 m each side
-%p.dock.y_target   = p.site.platform_y_centre - p.veh.container_width / 2; % aligned near-side rear corner y
-
-p.dock.lat_gap_target = 0.5; % final lateral gap, container side to wall [m]. Stakeholder decision.
-p.dock.y_target = p.dock.lat_gap_target; % near-side rear corner y at dock (yaw 0)
-
-p.dock.overhang  = p.dock.y_target + p.veh.container_width - p.site.platform_y_range(2);
-
-p.dock.overhang_max = 0.20;       % allowed overhang [m]. Stakeholder decision. Hand number: 0.198 m
+% Width-wise docking (decision D9). The container docks with its side 0.5 m from
+% the wall, so its far rear corner hangs past the platform's far edge.
+p.dock.clearance  = (p.site.platform_width - p.veh.container_width) / 2;  % 0.151 m: gap if centred.
+                                     %   No longer the dock; kept as a test pose (S4e, S5a).
+p.dock.lat_gap_target = 0.5;         % m  final lateral gap, container side to wall. D9
+p.dock.y_target   = p.dock.lat_gap_target;   % near-side rear corner y at dock (yaw 0)
+p.dock.overhang   = p.dock.y_target + p.veh.container_width - p.site.platform_y_range(2);  % 0.198 m
+p.dock.overhang_max = 0.20;          % m  allowed overhang past the platform far edge. D9
 
 p.veh.container_height_range = [2.591, 2.896];  
 p.veh.deck_height_range      = [1.25, 1.50];    
@@ -349,8 +347,8 @@ p.val.tol               = 0.002;
 % so the nominal realisation is enough.
 p.cov.x_r      = 0.05:0.05:p.veh.farthest_corner_x;  % rear near corner x [m], to x_r = 16 m (App. A). Grid: ASSUMPTION A27
 p.cov.yaw_deg  = -p.veh.yaw_max_deg:1:p.veh.yaw_max_deg;  % both signs of psi <= 3 deg (App. C). A27
-% Lateral gap of the container point nearest the wall: docked (0.151), stop
-% (0.5), 1.0 (filler, A27), caution (1.5) and the needed ranger reach (1.7, §6.5).
+% Lateral gap of the container point nearest the wall: docked = stop (0.5, D9),
+% 1.0 (filler, A27), caution (1.5) and the needed ranger reach (1.7, §6.5).
 p.cov.lat      = unique([p.dock.lat_gap_target, p.thr.lat_stop, 1.0, p.thr.lat_caution, p.rng.needed_reach]);
 % A point counts as "seen" if the sensor's sampling error at that point stays
 % inside the R3 margin left after the LiDAR CA4 worst case: 15 - 8 = 7 cm.
@@ -410,8 +408,8 @@ p.decisions = {
  'D5', 'LiDAR mounted with its 0 deg (scan start) towards the building back face, so each scan sweeps the container in one pass (25-67 ms into the scan) and the scan seam never splits the container.';
  'D6', 'LiDAR post fixed at (x, y) = (0, 0.30) m and scan rate fixed at 10 Hz (user decision, 2026-12-08). Not swept.';
  'D7', 'Front-end lateral gap is not monitored (user decision, 2026-12-14). With yaw < 0 the front near corner is nearest the wall and no sensor measures it (S4e: up to 64 cm closer than any measured point, 40 ft at -3 deg). Stated as a limitation; the monitor and the scorer use the gaps at the ranger positions and the rear corner only (Guide §6 ground truth).';
- 'D8', 'At a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). No suppression at the platform: 0.151 m is inside the 0.5 m stop zone, so the stop is a correct warning.';
- 'D9', 'Container may overhang the platforms far edge by about 0.2 m; docked lateral gap 0.5 m. Cleared with stakeholders (forklift 2.2 m wide)'
+ 'D8', 'REPLACED BY D9 (2026-12-16) for the dock position. Was: at a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). Still holds: no suppression of the lateral stop at the platform.';
+ 'D9', 'Container docks with a 0.5 m lateral gap (p.dock.lat_gap_target) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders: forklift 2.2 m wide (user decision, 2026-12-16). align_start_y0 back-solves the start y for this gap. A true 0.5 m gap sits on the lateral stop threshold, so a stop may still show at the dock (grey zone, Guide §6).';
 };
 
 

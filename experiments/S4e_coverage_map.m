@@ -1,6 +1,6 @@
 % S4e_coverage_map  Build step 4e check: sensor coverage and reach (O5, CA2 §6.5).
 %   A still container (20 ft and 40 ft) is placed at every pose of a grid: rear
-%   near corner x_r = 0.05-16 m, yaw -3 to +3 deg, lateral gap 0.151-1.7 m. The
+%   near corner x_r = 0.05-16 m, yaw -3 to +3 deg, lateral gap 0.5-1.7 m (0.5 = docked, D9). The
 %   realistic sensor models (nominal: no random error, 12 % paint) report what
 %   they see. Errors never change validity (4b, 4d), so this is enough for coverage.
 %   Inputs: none. Outputs: PASS/FAIL table; results/S4e_coverage_map.png,
@@ -34,7 +34,7 @@ dstep = p.lid.ang_res_deg;
 tol = p.cov.seen_tol;                       % 7 cm
 spot = p.rng.needed_reach * tan(p.rng.beam / 2);   % beam half-spot at 1.7 m: 2.97 cm
 X = p.cov.x_r;  Y = p.cov.yaw_deg;  LAT = p.cov.lat;
-iy0 = find(Y == 0);  il0 = 1;               % yaw 0, docked lateral gap 0.151 m
+iy0 = find(Y == 0);  il0 = 1;               % yaw 0, docked lateral gap 0.5 m (D9)
 ix16 = numel(X);                            % x_r = 16 m
 rows = {};   % {name, expected, model, tol}
 t0 = tic;
@@ -62,7 +62,7 @@ for c = 1:2
     cmp = repmat(near_end, [1, numel(LAT), 1]) == 0;
     rows(end+1, :) = {sprintf('A  %d ft yaw 0: model vs §6.5 rule, mismatches', ft(c)), 0, nnz(v(cmp) ~= ru(cmp)), 0}; %#ok<SAGROW>
 end
-% Docked (x_r = 0.05 m, yaw 0, 0.151 m): L1..L4 valid as a 4-digit code.
+% Docked (x_r = 0.05 m, yaw 0, docked gap 0.5 m, D9): L1..L4 valid as a 4-digit code.
 code = @(v) sum(v(:)' .* [1000 100 10 1]);
 rows(end+1, :) = {'A  20 ft docked: L1-L4 valid (code 1110)', 1110, code(squeeze(M{1}.rng_valid(1, iy0, il0, :))), 0};
 rows(end+1, :) = {'A  40 ft docked: L1-L4 valid (code 1111)', 1111, code(squeeze(M{2}.rng_valid(1, iy0, il0, :))), 0};
@@ -105,12 +105,21 @@ w3 = tand(3) * (p.rng.needed_reach - dstar3);
 rows(end+1, :) = {'B  largest hole (m), hand tan3 (1.7 - d*)', w3, max(H(:, 6)), spot};
 
 %% C. LiDAR rear face and rear corner
-% Hand at x_r = 16 m, yaw 0, gap 0.151 m: 77 rear-face points (step 4c). The
-% corner (y = 0.151) lies at -0.533 deg; the nearest sample on the face is at
-% -4 steps = -0.45 deg: y = 0.30 - 16 tan(0.45 deg) = 0.1743, so 2.33 cm.
-rows(end+1, :) = {'C  16 m, yaw 0, 0.151 m: rear-face points', 77, M{2}.n_rear(ix16, iy0, il0), 0};
-ce = o(2) - 16 * tand(4 * dstep) - LAT(1);
-rows(end+1, :) = {'C  16 m, yaw 0, 0.151 m: corner error (m)', ce, M{2}.corner_err(ix16, iy0, il0), 1e-9};
+% Hand at x_r = 16 m, yaw 0, docked gap LAT(1) (0.5 m, D9). The rear face runs
+% from the near corner (y = LAT(1)) to the far corner (y = LAT(1) + W). Seen
+% from the post, the near corner is at thc0 = atan((LAT(1) - 0.30)/16) = +0.716
+% deg and the far corner at 9.36 deg (signal limit 10.77 deg is further). The
+% face samples are the 0.1125 deg grid angles between them: steps 7..83 = 77
+% points. The first sample, ceil(thc0/step) = 7 steps = 0.7875 deg, sits at
+% y = 0.30 + 16 tan(0.7875 deg) = 0.5199, so the corner reads 1.99 cm high.
+thc0 = atand((LAT(1) - o(2)) / 16);
+thf0 = min(atand((LAT(1) + p.veh.container_width - o(2)) / 16), ...
+           acosd((p.lid.sig_ref * 16^2 / sr.paint_refl)^(1/3)));
+n0 = floor(thf0 / dstep) - ceil(thc0 / dstep) + 1;
+lbl0 = sprintf('C  16 m, yaw 0, %.3g m: ', LAT(1));
+rows(end+1, :) = {[lbl0 'rear-face points'], n0, M{2}.n_rear(ix16, iy0, il0), 0};
+ce = o(2) + 16 * tand(ceil(thc0 / dstep) * dstep) - LAT(1);
+rows(end+1, :) = {[lbl0 'corner error (m)'], ce, M{2}.corner_err(ix16, iy0, il0), 1e-9};
 rows(end+1, :) = {'C  16 m, yaw 0: rear gap error (m)', 0, M{2}.rear_err(ix16, iy0, il0), 1e-9};
 % Hand at 16 m, gap 1.7 m: face y from 1.7 m, ray angle th: r = 16/cos(th),
 % cos(inc) = cos(th); valid while 0.12 cos^3(th) / 16^2 >= sig_ref.
@@ -225,7 +234,7 @@ end
 fprintf('%s\n', repmat('-', 1, 90));
 
 % Which sensors cover the side, by rear position (yaw 0, docked gap).
-fprintf('\nO5 coverage by rear position (yaw 0, gap 0.151 m, 12 %% paint):\n');
+fprintf('\nO5 coverage by rear position (yaw 0, gap %.3g m, 12 %% paint):\n', LAT(1));
 for c = 1:2
     V = squeeze(M{c}.rng_valid(:, iy0, il0, :)) == 1;            % [x, 4]
     key = V * [8; 4; 2; 1];
@@ -357,7 +366,7 @@ for c = 1:2
     hold off;
     set(gca, 'YTick', 1:4, 'YTickLabel', {'L1', 'L2', 'L3', 'L4'}, 'YDir', 'normal');
     xlabel('rear corner x_r (m)');
-    title(sprintf('%d ft, yaw 0, gap 0.151 m: green = ranger reads; black = §6.5 rule', ft(c)));
+    title(sprintf('%d ft, yaw 0, gap %.3g m: green = ranger reads; black = §6.5 rule', ft(c), LAT(1)));
 
     % (b) LiDAR rear-face points
     subplot(2, 3, 3 * (c - 1) + 2);
@@ -373,7 +382,7 @@ for c = 1:2
     hold off;  set(gca, 'YScale', 'log');  grid on;  box on;  ylim([1 3000]);
     xlabel('rear corner x_r (m)');  ylabel('valid rear-face points per scan');
     legend(lh, {'yaw -3', 'yaw 0', 'yaw +3'}, 'Location', 'northeast');
-    title(sprintf('%d ft LiDAR rear face (solid 0.151 m, dashed 1.7 m); red = 5', ft(c)));
+    title(sprintf('%d ft LiDAR rear face (solid %.3g m, dashed %.3g m); red = 5', ft(c), LAT(1), LAT(end)));
 
     % (c) blind map, worst over the lateral gaps
     subplot(2, 3, 3 * (c - 1) + 3);
@@ -436,7 +445,7 @@ for j = 1:numel(R10r)
     plot(Y, 100 * wh, '-', 'Color', cols(j, :));
 end
 hold off;  grid on;  box on;
-xlabel('yaw (deg)');  ylabel('ranger hole width (cm), gap 0.151 m');
+xlabel('yaw (deg)');  ylabel(sprintf('ranger hole width (cm), gap %.3g m', LAT(1)));
 legend(lh, arrayfun(@(v) sprintf('floor at %.2f m (10 %%)', v), R10r, 'UniformOutput', false), 'Location', 'north');
 title('S5: TF-Luna signal floor');
 

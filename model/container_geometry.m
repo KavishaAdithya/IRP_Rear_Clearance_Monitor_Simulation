@@ -41,11 +41,13 @@ for e = 1:4
     g.lat_gap_rng(on) = min(g.lat_gap_rng(on), y(on));   % min ignores NaN
 end
 
-% Width-wise alignment with the platform: offset of the rear-face centre from
-% the platform centreline (+ = towards the bay), and whether both rear corners
-% lie within the platform width.
+% Width-wise position against the platform: offset of the rear-face centre from
+% the platform centreline (+ = towards the bay), how far the far rear corner
+% hangs past the platform's far edge, and whether the dock is acceptable (D9):
+% near rear corner on the platform, overhang no more than p.dock.overhang_max.
 rear_centre_y = 0.5 * (g.rear_near(2) + g.rear_far(2));
 g.align_offset = rear_centre_y - p.site.platform_y_centre;
 yr = p.site.platform_y_range;
-g.aligned = g.rear_near(2) >= yr(1) - 1e-9 && g.rear_far(2) <= yr(2) + 1e-9;
+g.overhang = max(0, g.rear_far(2) - yr(2));
+g.aligned = g.rear_near(2) >= yr(1) - 1e-9 && g.overhang <= p.dock.overhang_max + 1e-9;
 end

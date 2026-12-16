@@ -50,7 +50,8 @@ Project instruction: ignore any doc that is not a CA submission.
 - A22: building reflectivity 10%.
 - A25: no LiDAR heading error.
 - D7: front-end lateral monitoring is a stated limitation.
-- D8: keep showing the 0.2 m clamped gap at the dock. The warning fires anyway.
+- D8: replaced by D9 for the dock position (no suppression of the lateral stop still holds).
+- D9: the container docks with a 0.5 m lateral gap (`p.dock.lat_gap_target`) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders (2.2 m forklift). `align_start_y0` back-solves y0 for it; `container_geometry` reports `overhang` and `aligned` (overhang <= 0.20 m).
 - A10: the platform near edge starts at the wall (the docking sketch is not to scale).
 - Driver reaction after the lamp is 1.8 s (1.2 + 0.6). The real 80-270 ms monitor delay is modelled separately (CA2 Table 13: LiDAR 270 ms, ranger 80 ms, lamp 20 ms). **This is not yet logged in code. Log it as a decision when 5c starts.**
 - **Do NOT start 5b unless the user says so.** Nothing for 5b may be written until then.
@@ -59,7 +60,7 @@ Project instruction: ignore any doc that is not a CA submission.
 
 - Origin is the platform-face/wall corner. +x runs along the wall away from the platform. +y goes into the bay. Yaw psi is positive anticlockwise.
 - Drift factor f = sin(psi) + (L3/L2) sin(gamma) = 0.1247 at 3 deg / 10 deg. The lateral gap falls linearly: y(x) = y0 - f(16 - x).
-- Clearance is 0.151 m (container 2.438 m wide).
+- Docked lateral gap is 0.5 m (D9); far rear corner overhangs the platform by 0.198 m. `p.dock.clearance` (0.151 m, centred gap) is kept only as a test pose in S5a.
 - Signal model: rho cos(theta) / r^2 >= s_ref. s_ref is 0.016 m^-2 for the ranger and 4.444e-4 m^-2 for the LiDAR.
 - Errors are truncated normal. Ranger: sigma 3 cm, cut at +/-6 cm (effective 2.64 cm). LiDAR: sigma 2 cm, cut at +/-3 cm (effective 1.49 cm).
 - Monitor settings:
@@ -74,7 +75,7 @@ Project instruction: ignore any doc that is not a CA submission.
 - Layer 3: y_pred,i = a + (x_i - x_r) tan(psi). Fault if the error is above 30 cm for 2 checks.
 - "Seen" tolerance is 7 cm (R3 15 cm minus LiDAR 8 cm).
 - CA2 facts: Layer 2 limits are 17 cm / 10 ms and 22 cm / 0.1 s. EKF period is 0.02 s. Watchdog is 0.2 s. Rule of three uses 150/600 runs.
-- A typical run's lateral gap goes from 1.125 m at x = 16 down to 0.151 m. The worst case starts at 2.088 m.
+- Since D9 every run starts 0.349 m further from the wall: a typical run's lateral gap goes from 1.474 m at x = 16 down to 0.5 m. The worst case starts at about 2.437 m (was 2.088 m; not re-run).
 
 ## 7. Repo layout
 
@@ -102,7 +103,7 @@ Project instruction: ignore any doc that is not a CA submission.
 
 ## 9. Open issues
 
-- **Before 5c:** a lateral stop would fire at x = 6.0 m (typical run) or about 3.3 m (worst case). With D8 kept, that halts the truck short of the platform. The user has not decided. Do not decide it before 5c. Present the options when 5c starts.
+- **Before 5c:** with D9 the true gap only reaches 0.5 m at the dock, so the early lateral stop (was x = 6.0 m) should be gone. A measured gap can still read below 0.5 m near the dock (R3 ±15 cm), so a lateral stop may show there (grey zone). Re-check in 5b/5c.
 - `align_start_y0` is exact only while no event depends on y. Revisit before 5c.
 - `driver_model` text says a 0.5 s allowance will be dropped in 5c. Remove that text if the user asks.
 - Phase 2 and 3 guide explanations were written from reading the code. Their numbers were not re-run in Octave.
