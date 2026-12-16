@@ -118,8 +118,12 @@ p.lamp.DEGRADED     = 5;   % amber and red alternating 1 Hz
 p.lamp.names = {'Clear (green)', 'Lateral caution (amber steady)', ...
                 'Rear caution (amber 2 Hz)', 'Lateral stop (red steady)', ...
                 'Rear stop (red 2 Hz)', 'Degraded (amber/red 1 Hz)'};
-p.lamp.flash_hz_rear     = 2;        
-p.lamp.flash_hz_degraded = 1;   
+p.lamp.flash_hz_rear     = 2;
+p.lamp.flash_hz_degraded = 1;
+p.lamp.OFF          = -1;  % lamp dark: after wake, until both gaps are first known. ASSUMPTION A33
+% Which state the one lamp shows when several are active, highest first. DECISION D10
+p.lamp.priority = [p.lamp.REAR_STOP, p.lamp.LAT_STOP, p.lamp.DEGRADED, ...
+                   p.lamp.REAR_CAUTION, p.lamp.LAT_CAUTION, p.lamp.CLEAR];
 
 %p.lamp.diameter          = 0.200;    % m    §4 (200 mm lamp; used only in R6 check)
 
@@ -267,8 +271,12 @@ p.lat.ranger_path  = 0.080;
 p.lat.lamp         = 0.020;          
 p.lat.proc_lidar   = 0.150;         
 p.lat.proc_ranger  = 0.050;          
-p.lat.warning_max  = 0.5;            
-p.lat.fault_max    = 0.300;          
+p.lat.warning_max  = 0.5;
+p.lat.fault_max    = 0.300;
+% Processing delay added in step 5b, on top of what the model already produces
+% (the 2nd-scan wait and the 40 ms ranger averaging). ASSUMPTION A32
+p.lat.resid_lidar  = p.lat.proc_lidar - 1 / p.lid.rate;                 % 0.150 - 0.100 = 0.050 s
+p.lat.resid_ranger = p.lat.proc_ranger - p.proc.rng_avg_N / p.rng.rate; % 0.050 - 0.040 = 0.010 s
 
 
 %  8. FAULT DETECTION LAYERS AND PARAMETERS
@@ -396,6 +404,8 @@ p.assumptions = {
  'A29','proc.lid_split',               '15 cm',   'Cluster split distance between neighbouring LiDAR points (§6.9 gives none). Rear-face spacing is <= 3.2 cm at 16.3 m plus <= 6 cm noise between neighbours, so one face stays one cluster.';
  'A30','ranger averaging rule',        'valid of last 4', 'Filtered gap = mean of the valid frames among the last N = 4; unavailable only if all 4 are invalid. Missing frames are a Layer 1 matter (50 ms timeout, step 9).';
  'A31','proc.lid_corner_tol, lid_face_tol', '10 cm, 3.5 cm',   'Split-and-merge tolerance. A cluster is split where a point is more than 10 cm off the straight line; the longest piece running along y sets the rear-face line; the face is then grown from it through the cluster while points lie within 3.5 cm (+-3 cm random + 0.5 cm rounding) of the line, stopping at the second off-line point in a row. Noise can put the split off the true corner; growing the face fixes that, and the near side leaves the line at the corner. Above the +-3 cm point noise; a flat face has no bow.';
+ 'A32','lat.resid_lidar, resid_ranger', '50 ms, 10 ms', 'Processing delay added by warning_logic (user decision, 2026-12-16). Table 13 gives 150 ms (LiDAR) and 50 ms (ranger) for transfer + filtering + confirmation. The model already produces the 2nd-scan wait (100 ms) and the N = 4 averaging (40 ms, §6.9), so only the rest is added, plus the 20 ms lamp: no double counting. From the moment a scan SAMPLES the gap below the threshold the LiDAR path takes <= 75 ms (age at delivery, D5) + 100 + 50 + 20 = 245 ms, inside Table 13 (270 ms); the ranger path takes <= 80 ms. From the TRUE crossing, add the wait until the beam next passes that point (0-100 ms): up to about 345 ms with error-free sensors. Table 13 does not include that wait; it stays inside the 0.5 s R1/R2 limit (S5b). The "gap missing" signal takes only the 20 ms lamp delay (Table 14: detection + lamp).';
+ 'A33','lamp.OFF',                     'lamp dark at start', 'After wake the lamp stays dark until both gaps are first known (2 LiDAR scans with the rear face, about 0.2 s). CA2 §5.3 gives the "ready" signal to the wake-button status LED; §9 allows green only when both gaps are available. If the face is never found the lamp stays dark (no green), not degraded.';
  'A27','coverage grid',                '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
@@ -410,6 +420,8 @@ p.decisions = {
  'D7', 'Front-end lateral gap is not monitored (user decision, 2026-12-14). With yaw < 0 the front near corner is nearest the wall and no sensor measures it (S4e: up to 64 cm closer than any measured point, 40 ft at -3 deg). Stated as a limitation; the monitor and the scorer use the gaps at the ranger positions and the rear corner only (Guide §6 ground truth).';
  'D8', 'REPLACED BY D9 (2026-12-16) for the dock position. Was: at a correct dock (true lateral gap 0.151 m) L1 reads the clamped 0.2 m (D3) and the lateral stop is shown (user decision, 2026-12-14). Still holds: no suppression of the lateral stop at the platform.';
  'D9', 'Container docks with a 0.5 m lateral gap (p.dock.lat_gap_target) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders: forklift 2.2 m wide (user decision, 2026-12-16). align_start_y0 back-solves the start y for this gap. A true 0.5 m gap sits on the lateral stop threshold, so a stop may still show at the dock (grey zone, Guide §6).';
+ 'D10', 'Lamp priority when several states are active (CA2 Table 09 does not say): rear stop, lateral stop, degraded, rear caution, lateral caution, clear (user decision, 2026-12-16). Stops first: the clearest instruction while the other gap may still be valid. Rear before lateral: the rear margin is thinnest (3 cm, §6.3). LiDAR warnings need 2 agreeing scans to switch on AND off (§6.9); a scan with no rear face neither counts nor breaks the run of 2.';
+ 'D11', 'Driver reaction after the lamp is 1.2 s + 0.6 s brake lag = 1.8 s. The 0.5 s system allowance in CA2 §6.1-6.2 is replaced in closed loop (step 5c) by the modelled monitor delay (Table 13: 80 ms ranger path, 270 ms LiDAR path, incl. 20 ms lamp). Logged in 5b; used from 5c.';
 };
 
 
@@ -445,6 +457,11 @@ assert(abs(p.lid.accuracy + p.lid.resolution_err + p.lid.surface_var - p.lid.wor
 assert(p.proc.rng_avg_N / p.rng.rate <= 0.040 + 1e-9, 'Ranger averaging exceeds 40 ms.');
 assert(all(diff(p.rng.x) > 0), 'Ranger x positions must increase.');
 assert(p.dock.overhang <= p.dock.overhang_max + 1e-9, 'Container overhang exceeds max limit.');
+% A32: worst-case warning paths rebuild Table 13 exactly.
+assert(abs(1/p.lid.rate + 1/p.lid.rate + p.lat.resid_lidar + p.lat.lamp - p.lat.lidar_path) < 1e-9, ...
+       'LiDAR path (scan + 2nd scan + rest + lamp) ~= Table 13 270 ms.');
+assert(abs(1/p.rng.rate + p.proc.rng_avg_N/p.rng.rate + p.lat.resid_ranger + p.lat.lamp ...
+           - p.lat.ranger_path) < 1e-9, 'Ranger path (frame + avg + rest + lamp) ~= Table 13 80 ms.');
 % Step 4a: the signal model must agree with both datasheet reach points.
 reach = @(rho) p.rng.range_max * sqrt(rho / p.rng.refl_ref);
 assert(reach(p.rng.refl_ref) >= p.rng.needed_reach, 'TF-Luna reach at 10 %% is below the needed 1.7 m.');

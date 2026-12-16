@@ -39,7 +39,7 @@ Project instruction: ignore any doc that is not a CA submission.
 1. Use only numbers from CA2 or Guide section 9 decisions. Do not invent parameters. Flag a missing one as an assumption (A##) and log it in `p.assumptions`.
 2. Simulated rain, night and flat-wall behaviour are assumptions, not evidence.
 3. The monitor must see only sensor readings, never the true gaps.
-4. Every assumption goes in `p.assumptions` (A1-A4, A6-A31; there is no A5). Every decision goes in `p.decisions` (D1-D8). Both live in `parameters/default_params.m`.
+4. Every assumption goes in `p.assumptions` (A1-A4, A6-A33; there is no A5). Every decision goes in `p.decisions` (D1-D11). Both live in `parameters/default_params.m`.
 
 ## 5. Binding user decisions
 
@@ -53,8 +53,11 @@ Project instruction: ignore any doc that is not a CA submission.
 - D8: replaced by D9 for the dock position (no suppression of the lateral stop still holds).
 - D9: the container docks with a 0.5 m lateral gap (`p.dock.lat_gap_target`) and may overhang the platform far edge by up to 0.2 m (0.198 m at yaw 0). Cleared with stakeholders (2.2 m forklift). `align_start_y0` back-solves y0 for it; `container_geometry` reports `overhang` and `aligned` (overhang <= 0.20 m).
 - A10: the platform near edge starts at the wall (the docking sketch is not to scale).
-- Driver reaction after the lamp is 1.8 s (1.2 + 0.6). The real 80-270 ms monitor delay is modelled separately (CA2 Table 13: LiDAR 270 ms, ranger 80 ms, lamp 20 ms). **This is not yet logged in code. Log it as a decision when 5c starts.**
-- **Do NOT start 5b unless the user says so.** Nothing for 5b may be written until then.
+- D10: lamp priority rear stop > lateral stop > degraded > rear caution > lateral caution > clear. LiDAR flags need 2 agreeing scans to switch on AND off.
+- D11: driver reaction after the lamp is 1.8 s (1.2 + 0.6); the 0.5 s system allowance is replaced in 5c by the modelled monitor delay (Table 13).
+- A32: warning_logic adds only the rest of Table 13: 50 ms LiDAR, 10 ms ranger, + 20 ms lamp (the model already makes the 2nd-scan wait and the 40 ms averaging). The "gap missing" signal gets only the 20 ms lamp delay.
+- A33: lamp dark (p.lamp.OFF = -1) until both gaps are first known (about 0.2 s).
+- Code-guide annotations: skip them (user, 2026-12-16).
 
 ## 6. Frames and key numbers
 
@@ -97,13 +100,14 @@ Project instruction: ignore any doc that is not a CA submission.
 4. Realistic sensors (O4, O5): done (4a-4e). MATLAB outputs for S4b, S4d and S4e were run earlier.
 5. Monitor:
    - 5a estimates: done (commit 7ea49cd). `experiments/S5a_monitor_estimates.m` has 22 checks and takes about 40 s in Octave. **The user's MATLAB output for it is still unconfirmed.**
-   - 5b warning logic: **NOT started. Wait for the user to say so.**
+   - 5b warning logic: done in Octave. `monitor/warning_logic.m`, lamp output from `monitor_replay` (E.lamp), `experiments/S5b_warning_logic.m` (49 checks, about 5 min in Octave; helpers `analysis/s5b_*.m`, `lamp_covers.m`). **The user's MATLAB output is still unconfirmed.**
    - 5c lamp feeds driver: not started.
 6. Scoring. 7. O2 sweep. 8. Monte Carlo, 600 runs (O6). 9. Fault injection (O7). 10. Stress (O8). 11. Reliability (O9). 12. Report.
 
 ## 9. Open issues
 
-- **Before 5c:** with D9 the true gap only reaches 0.5 m at the dock, so the early lateral stop (was x = 6.0 m) should be gone. A measured gap can still read below 0.5 m near the dock (R3 ±15 cm), so a lateral stop may show there (grey zone). Re-check in 5b/5c.
+- **Before 5c:** S5b confirms the early lateral stop is gone. A grey-zone lateral stop showed near the dock in 2 of 10 typical realistic runs (true gap 0.536 m). The typical run starts inside lateral caution (1.474 m), so in closed loop the driver would crawl the whole way (R1.2); raise when 5c starts.
+- **Latency finding (S5b):** from the moment a scan samples the gap, the LiDAR path is 224-232 ms (inside Table 13's 270 ms). From the TRUE crossing it is 300-360 ms error-free and up to 400 ms realistic, because Table 13 omits the wait until the beam next passes (0-100 ms) and the corner reads about 2 cm high. Still inside R1/R2's 0.5 s; watch it in the 600-run batch.
 - `align_start_y0` is exact only while no event depends on y. Revisit before 5c.
 - `driver_model` text says a 0.5 s allowance will be dropped in 5c. Remove that text if the user asks.
 - Phase 2 and 3 guide explanations were written from reading the code. Their numbers were not re-run in Octave.

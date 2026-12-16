@@ -21,7 +21,7 @@ run.events = struct('type',    {'caution', 'stop'}, ...
                     'trigger', {'x',       'rear_gap'}, ...
                     'value',   {x_caution, p.thr.rear_stop});
 
-% Width-wise docking: choose y0 so the container ends centered on the platform.
+% Width-wise docking: choose y0 so the container ends at the 0.5 m docked gap (D9).
 run = align_start_y0(p, run);
 out = simulate_run(p, run);
 
