@@ -14,7 +14,8 @@ function varargout = preprocess(mode, varargin)
 %       split into clusters (A29) -> keep the nearest cluster of >= 5 points
 %       -> split it at its corners (A31); the longest piece running along y
 %       gives the rear-face line; the face is grown from it through the
-%       cluster, point by point, while points stay within 3.5 cm of the line.
+%       cluster, point by point, while points stay within 5 cm of the line
+%       (3.5 cm point error + 1.5 cm for the fitted line's own error, A31, D20).
 %       lp.ok        true if such a cluster exists
 %       lp.xy        K x 2 cluster points in the bay frame [m]
 %       lp.t_offset  K x 1 their sample times [s] (<= 0)

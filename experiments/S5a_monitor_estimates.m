@@ -86,9 +86,13 @@ rows(end+1, :) = {'B  max |rear gap error| <= 5 mm', 1, yes(max(abs(eB(:, 1))) <
 % line and can read a few mm low. Limit: the S4e "seen" rule, 7 cm.
 rows(end+1, :) = {'B  max |corner error| <= 7 cm (S4e seen rule)', 1, ...
                   yes(max(abs(eB(:, 2))) <= p.cov.seen_tol), 0};
-% Yaw only feeds the gap predicted at a ranger (CA2 §7.3): 0.1 deg moves it by
-% 11 m x tan(0.1 deg) = 1.9 cm at most.
-rows(end+1, :) = {'B  max |yaw error| <= 0.1 deg', 1, yes(max(abs(eB(:, 3))) <= 0.1), 0};
+% Yaw only feeds the gap predicted at a ranger (CA2 §7.3): 0.2 deg moves it by
+% 11 m x tan(0.2 deg) = 3.8 cm at most, against the 30 cm Layer 3 limit.
+% Step 9.0 (D20, A31): the 5 cm face tolerance takes in up to 8 near-side points
+% at the corner when the post is very close (40 ft, x_r 0.5 m, yaw -3 deg:
+% 0.19 deg, was 0.09 deg with 3.5 cm; corner changes by < 0.1 cm). Limit
+% raised from 0.1 to 0.2 deg for that pose; yaw < 0 is outside the O6 draws (A47).
+rows(end+1, :) = {'B  max |yaw error| <= 0.2 deg', 1, yes(max(abs(eB(:, 3))) <= 0.2), 0};
 
 %% C. Realistic sensors, still container, random realisations
 p1 = p;  p1.sens.lid_perfect = false;  p1.sens.rng_perfect = false;

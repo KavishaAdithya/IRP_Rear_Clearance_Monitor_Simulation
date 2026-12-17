@@ -17,6 +17,8 @@ w.lid_pend = NaN(1, 4);           % value waiting for confirmation
 w.lid_cnt  = zeros(1, 4);         % agreeing scans counted for that value
 w.t_last_face = -Inf;             % time of the last scan that found the rear face [s]
 w.started  = false;               % both gaps known once (lamp may leave OFF, A33)
+w.t_trig   = -Inf(1, 4);          % last time each warning was triggered [rear stop, lateral
+                                  %   stop, rear caution, lateral caution] (switch-off hold, A49)
 % Delay lines (A32): one row per 10 ms step; the oldest row leaves first.
 w.d_rng = round((p.lat.resid_ranger + p.lat.lamp) / p.sim.dt);   % 3 steps = 30 ms
 w.d_lid = round((p.lat.resid_lidar  + p.lat.lamp) / p.sim.dt);   % 7 steps = 70 ms

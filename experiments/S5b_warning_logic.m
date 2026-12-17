@@ -41,22 +41,25 @@ FAR = [10, 3];                         % made-up gaps well clear of every thresh
 % s5b_feed() runs warning_logic over K steps. rngG: K x 4 ranger gaps. scanG:
 % K x 2 [rear, corner] used on scan steps (every 10th step, k = 10, 20, ...);
 % NaN rear = scan without the rear face. Returns the lamp per step.
-% Start-up: scans at steps 10 and 20 confirm, + 7 steps delay -> lamp leaves
-% OFF at step 27 (A33).
+% Start-up: the first scan with the face (step 10) sets the LiDAR flags
+% (A33 as changed in step 9.0, D20), + 7 steps delay -> lamp leaves OFF at
+% step 17 (was 27 with 2 confirming scans).
 K = 400;
 base_r = 2.0 * ones(K, 4);  base_s = repmat(FAR, K, 1);
 lampA = s5b_feed(base_r, base_s, p);
 k_on = find(lampA ~= LP.OFF, 1);
-rows(end+1, :) = {'A  start-up: lamp dark until step (2 scans + 7)', 27, k_on, 0};
+rows(end+1, :) = {'A  start-up: lamp dark until step (1st scan + 7)', 17, k_on, 0};
 rows(end+1, :) = {'A  then clear (green) with both gaps far', 1, yes(all(lampA(k_on:end) == LP.CLEAR)), 0};
 
 % A2: ranger L2 below 1.5 m at step 101 -> flag at 101 -> lamp at 104 (+30 ms).
-% 1.52 m (inside the 5 cm band) keeps it; 1.56 m from step 201 clears it at 204.
+% 1.52 m (inside the 5 cm band) keeps it; 1.56 m from step 201 drops the flag,
+% which leaves the lamp path at 204; the trigger was last seen at step 203, and
+% the 1 s switch-off hold (A49, D20) keeps the caution until step 303.
 r = base_r;  r(101:200, 2) = 1.49;  r(121:200, 2) = 1.52;  r(201:end, 2) = 1.56;
 la = s5b_feed(r, base_s, p);
 rows(end+1, :) = {'A  ranger 1.49 m: lateral caution at step 104', 104, find(la == LP.LAT_CAUTION, 1), 0};
 rows(end+1, :) = {'A  ranger 1.52 m (in band): caution kept', 1, yes(all(la(124:203) == LP.LAT_CAUTION)), 0};
-rows(end+1, :) = {'A  ranger 1.56 m: cleared at step 204', 204, 104 + find(la(105:end) == LP.CLEAR, 1), 0};
+rows(end+1, :) = {'A  ranger 1.56 m: cleared at step 303 (1 s hold)', 303, 104 + find(la(105:end) == LP.CLEAR, 1), 0};
 r = base_r;  r(101:end, 1) = 0.49;
 la = s5b_feed(r, base_s, p);
 rows(end+1, :) = {'A  ranger 0.49 m: lateral stop at step 104', 104, find(la == LP.LAT_STOP, 1), 0};
@@ -70,12 +73,13 @@ rows(end+1, :) = {'A  two scans below 4.0 m: rear caution at 217', 217, find(la 
 
 % A4: switch-off needs > 4.05 m on 2 scans in a row. On from 3.9 m (steps
 %     10..), 4.03 m (in band) at 100-149, 4.06 m at 150 only, 3.9 m at 160,
-%     4.06 m from 200: off at scan 210 + 7 = 217.
+%     4.06 m from 200: flag off at scan 210, + 7 = 217 at the lamp; last seen
+%     at 216, so the 1 s hold (A49, D20) clears it at 316.
 s = base_s;  s(:, 1) = 3.9;  s(100:149, 1) = 4.03;  s(150:159, 1) = 4.06;  s(160:199, 1) = 3.9;
 s(200:end, 1) = 4.06;
 la = s5b_feed(base_r, s, p);
 rows(end+1, :) = {'A  4.03 m and a single 4.06 m: caution kept', 1, yes(all(la(30:216) == LP.REAR_CAUTION)), 0};
-rows(end+1, :) = {'A  two scans above 4.05 m: cleared at step 217', 217, 216 + find(la(217:end) == LP.CLEAR, 1), 0};
+rows(end+1, :) = {'A  two scans above 4.05 m: cleared at step 316 (1 s hold)', 316, 216 + find(la(217:end) == LP.CLEAR, 1), 0};
 
 % A5: priority (D10). Rear stop + lateral stop -> rear stop; lateral stop +
 %     rear caution -> lateral stop; rear + lateral caution -> rear caution.
@@ -104,6 +108,23 @@ rows(end+1, :) = {'A  never clear once the face is lost', 0, sum(la(201:end) == 
 s = base_s;  s(200:209, 1) = NaN;
 la = s5b_feed(base_r, s, p);
 rows(end+1, :) = {'A  one scan without the face: no degraded', 0, sum(la == LP.DEGRADED), 0};
+% A8 (step 9.0, D20, A33): corner read right on the 0.5 m line, alternating
+%     0.49 / 0.51 m scan by scan from the start (O6 run 139). The first scan
+%     (step 10, 0.49 m) sets the flags: lamp on at step 17 with the lateral
+%     stop. With 2 confirming scans first, no flag could ever be confirmed.
+s = base_s;  odd = mod(floor((1:K)' / 10), 2) == 1;
+s(:, 2) = 0.51;  s(odd, 2) = 0.49;
+la = s5b_feed(base_r, s, p);
+rows(end+1, :) = {'A  corner on the 0.5 m line from start: lamp on at 17', 17, find(la ~= LP.OFF, 1), 0};
+rows(end+1, :) = {'A  ... and it shows the lateral stop', LP.LAT_STOP, la(17), 0};
+% A9 (step 9.0, D20, A49): ranger L4 at 0.49 / 0.56 m in turns of 20 steps from
+%     step 101 to 300 (a gap parked inside the 5 cm band). Lateral stop from
+%     104; the 1 s hold keeps it steady (no stop/caution flicker); after the
+%     last 0.49 m block (ends 280, seen at the lamp until 283) it clears 1 s later.
+r = base_r;  blk = mod(floor(((1:K)' - 101) / 20), 2) == 0;
+r(101:300, 4) = 0.56;  r(101:300, 4) = r(101:300, 4) - 0.07 * blk(101:300);
+la = s5b_feed(r, base_s, p);
+rows(end+1, :) = {'A  L4 0.49/0.56 m in turns: lateral stop steady 104-300', 1, yes(all(la(104:300) == LP.LAT_STOP)), 0};
 
 %% B. Error-free sensors, real timing
 p1 = p;  p1.sens.lid_perfect = false;  p1.sens.rng_perfect = false;

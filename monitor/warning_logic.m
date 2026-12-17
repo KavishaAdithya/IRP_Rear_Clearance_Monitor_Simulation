@@ -21,12 +21,21 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
 %   - Rangers decide every frame on the N = 4 average (that is their filter).
 %   - LiDAR flags change only after 2 scans in a row agree (§6.9), on and off
 %     (D10). A scan without the rear face neither counts nor breaks the run.
+%     A flag not yet known (after wake, or after the face was lost) takes its
+%     value from the first scan that sees the face; later changes need the 2
+%     scans (step 9.0, D20, A33). Otherwise a gap read right on a line can keep
+%     a flag unknown, and the lamp dark, for many scans (O6 run 139: 0.75 s).
 %   - The smaller valid gap wins: any lateral source can raise a lateral warning (§5.3).
 %   - Rear gap missing: no rear face for 0.2 s (Table 16). Lateral gap missing:
 %     no ranger gap and no LiDAR corner. Either -> degraded (R4), never clear.
 %   - Delays (A32): ranger flags 30 ms, LiDAR flags 70 ms, "missing" 20 ms.
 %   - Lamp OFF until both gaps are first known (A33); priority D10 as
 %     changed by D17 (p.lamp.priority).
+%   - Switch-off hold (step 9.0, D20, A49): a warning that has shown stays
+%     on until its trigger has been absent for p.proc.warn_off_hold (1 s).
+%     Switching on is not delayed. Stops lamp chatter when a gap sits inside
+%     the 5 cm band for a long time (D16: a straightened truck creeps along
+%     at a constant gap just above the 0.5 m line).
 
 w = mon.warn;
 
@@ -61,7 +70,9 @@ if ~isempty(scan) && scan.lid_ok
         else
             r = g(i) < on(i);                  % off or not known yet
         end
-        if ~isnan(w.lid_conf(i)) && r == w.lid_conf(i)
+        if isnan(w.lid_conf(i))
+            w.lid_conf(i) = r;  w.lid_pend(i) = NaN;  w.lid_cnt(i) = 0;   % first face scan sets it (A33)
+        elseif r == w.lid_conf(i)
             w.lid_pend(i) = NaN;  w.lid_cnt(i) = 0;        % agrees: nothing pending
         else
             if w.lid_pend(i) == r
@@ -93,11 +104,13 @@ if ~w.started
 else
     rear_ok = A(2) == 1 && ~isnan(L(1));
     lat_ok  = A(1) == 1 || (A(2) == 1 && ~isnan(L(3)));
-    act = [L(2) == 1, ...                      % rear stop
-           R(2) == 1 || L(4) == 1, ...         % lateral stop
-           ~rear_ok || ~lat_ok, ...            % degraded
-           L(1) == 1, ...                      % rear caution
-           R(1) == 1 || L(3) == 1, ...         % lateral caution
+    trig = [L(2) == 1, ...                     % rear stop
+            R(2) == 1 || L(4) == 1, ...        % lateral stop
+            L(1) == 1, ...                     % rear caution
+            R(1) == 1 || L(3) == 1];           % lateral caution
+    w.t_trig(trig) = t;                        % last step each warning was triggered
+    held = (t - w.t_trig) < p.proc.warn_off_hold - 1e-9;   % switch-off hold (A49)
+    act = [held(1), held(2), ~rear_ok || ~lat_ok, held(3), held(4), ...
            true];                              % clear (only reached if nothing above)
     LP = p.lamp;
     on = [LP.REAR_STOP, LP.LAT_STOP, LP.DEGRADED, LP.REAR_CAUTION, LP.LAT_CAUTION, LP.CLEAR];
