@@ -35,6 +35,9 @@ function out = simulate_run(p, run)
 %   frame arrived. out.fault = run.fault. With p.flt.layers_on (step 9b) the
 %   monitor's fault state is logged: out.log.excl (K x 5 sensor excluded),
 %   out.log.unisol (K x 1), and out.flt (final fault_layers state).
+%   run.t_hold (optional, step 9d, default 0): after the final stop the run
+%   goes on this long at standstill (sensors and monitor still running), so
+%   a fault that starts late can still be detected (A66).
 %   out.log.corr: 0 none, 1 braking for the lateral stop, 2 at rest,
 %   straightening and waiting, 3 resumed. out.corr: pose at standstill, when
 %   the straightening starts (empty if none).
@@ -44,6 +47,7 @@ if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nomin
 if ~isfield(run, 'lid_phase') || isempty(run.lid_phase), run.lid_phase = 0; end
 if ~isfield(run, 'closed_loop') || isempty(run.closed_loop), run.closed_loop = false; end
 if ~isfield(run, 'fault'), run.fault = []; end
+if ~isfield(run, 't_hold') || isempty(run.t_hold), run.t_hold = 0; end
 if ~isfield(run, 'events'), run.events = struct('type', {}, 'trigger', {}, 'value', {}); end
 if run.closed_loop
     assert(run.sensors, 'simulate_run: closed loop needs run.sensors = true.');
@@ -63,6 +67,7 @@ end
 ev = run.events;
 fired = false(1, numel(ev));
 lamp_fired = false(1, 3);                       % [caution, lateral stop, final stop] sent (lamp_to_event)
+t_still = NaN;                                  % start of the final standstill (run.t_hold)
 cs = 0;  n_wait = 0;                            % correction state (5d), steps waited
 psi_c = 0;  gam_c = 0;                          % heading at standstill, ramped to 0 (A35)
 n_resume = round(p.drv.resume_delay / p.sim.dt);
@@ -80,6 +85,10 @@ out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
 
 while true
     reason = end_reason(lg, k, drv, ~run.closed_loop || lamp_fired(3), p);
+    if strcmp(reason, 'stopped') && run.t_hold > 0          % stay at standstill a while (A66)
+        if isnan(t_still), t_still = lg.t(k); end
+        if lg.t(k) - t_still < run.t_hold - 1e-9, reason = ''; end
+    end
     if ~isempty(reason), break; end
 
     % Event check uses the state at the start of the step.

@@ -6,7 +6,8 @@
 %        A57) off by > 6 cm in 3 scans; start-up rule (A58)
 %     B  Layer 2: a single outlier is held out (no fault); a step that stays
 %        is confirmed on the next frame; no check during the first 4 frames
-%        (A59); LiDAR rear 22 cm, same rule
+%        (A59) nor at a container end (rear, 20 ft / 40 ft front, A59);
+%        LiDAR rear 22 cm, same rule
 %     C  Layer 3: 30 cm rule on 2 scans; isolation (§7.3): one ranger / the
 %        LiDAR / not isolated; coverage check (A60, D22); skip band
 %     D  Layer 4 (EKF): no fault when healthy; a 15 cm ranger bias is
@@ -91,6 +92,16 @@ F = fault_layers('init', p);  seq = [1.00 1.01 1.00 1.02 1.01 1.21 1.22 1.21];  
 for k = 1:numel(seq), [F, ~, ~] = fault_layers('rng', F, k * dt, [seq(k) 1 1 1], true(1, nr), true(1, nr), p); end
 rows(end+1, :) = {'B2 20 cm step that stays: confirmed on frame 7 [s]', 7 * dt, F.t_conf(1), 1e-9};
 rows(end+1, :) = {'B2 excluded by Layer 2', 2, F.layer(1), 0};
+F = fault_layers('init', p);  F.xr = p.rng.x(1) - p.veh.container_len_20ft;      % L1 at a 20 ft front end
+seq = [1.00 1.01 1.00 1.02 1.01 1.21 1.22 1.21];
+for k = 1:numel(seq), [F, ~, ~] = fault_layers('rng', F, k * dt, [seq(k) 1 1 1], true(1, nr), true(1, nr), p); end
+rows(end+1, :) = {'B2 same step at a 20 ft front end: no check (A59)', 0, F.excl(1), 0};
+F = fault_layers('init', p);  F.xr = p.rng.x(1) - p.veh.container_len_40ft;      % ... and a 40 ft one
+for k = 1:numel(seq), [F, ~, ~] = fault_layers('rng', F, k * dt, [seq(k) 1 1 1], true(1, nr), true(1, nr), p); end
+rows(end+1, :) = {'B2 same step at a 40 ft front end: no check (A59)', 0, F.excl(1), 0};
+F = fault_layers('init', p);  F.xr = p.rng.x(1) - 3.0;                            % mid-side: checked
+for k = 1:numel(seq), [F, ~, ~] = fault_layers('rng', F, k * dt, [seq(k) 1 1 1], true(1, nr), true(1, nr), p); end
+rows(end+1, :) = {'B2 same step mid-side (3 m from the corner): fault', 1, F.excl(1), 0};
 F = fault_layers('init', p);  seq = [NaN 1.00 1.20 1.21 1.22 1.21 1.22];          % picks the target up at frame 2
 for k = 1:numel(seq), [F, ~, ~] = fault_layers('rng', F, k * dt, [seq(k) 1 1 1], [~isnan(seq(k)) true true true], true(1, nr), p); end
 rows(end+1, :) = {'B3 20 cm jump right after pick-up: no check (A59)', 0, F.excl(1), 0};
@@ -122,20 +133,21 @@ rows(end+1, :) = {'C5 L1 sees something off the line past the corner: L1', 1, ye
 F = c3([NaN 2.00 NaN NaN], 3.3);
 rows(end+1, :) = {'C6 L2 within 0.3 m of the corner: skipped', 0, sum(F.excl) + F.unisol, 0};
 
-%% D. Layer 4: L3 and L4 beside a still container (x_r = 5 m, a = 0.6 m)
-[Fh, ~] = l4_run(p, rs, ang, mkest(5.0, 0.6, 0), 0, 1.5);
+%% D. Layer 4: L3 and L4 beside a still container (x_r = 4 m, a = 0.6 m: L3 2 m and
+%  L4 7 m from the corner, clear of the end bands, A59)
+[Fh, ~] = l4_run(p, rs, ang, mkest(4.0, 0.6, 0), 0, 1.5);
 rows(end+1, :) = {'D1 healthy: no fault, largest q below 1', 1, yes(~any(Fh.excl) && ~Fh.unisol && max(Fh.q4max) < 1), 0};
-[Fb, tb] = l4_run(p, rs, ang, mkest(5.0, 0.6, 0), 0.20, 1.5);
+[Fb, tb] = l4_run(p, rs, ang, mkest(4.0, 0.6, 0), 0.20, 1.5);
 rows(end+1, :) = {'D2 L4 +20 cm from 1.5 s: L4 excluded by Layer 4', 1, yes(isequal(Fb.excl, [false false false true false]) && Fb.layer(4) == 4), 0};
 rows(end+1, :) = {'D2 within 0.3 s of the onset', 1, yes(Fb.t_conf(4) - tb <= p.lat.fault_max - p.lat.lamp + 1e-9), 0};
 % The statistic is q = mean^2 / (H P H' + sig_w^2) (A62): check it by hand
-% on a +12 cm bias (below the limit at L4, 6 m from the corner) and record
+% on a +12 cm bias at L4 (7 m from the corner) and record
 % the smallest bias Layer 4 can catch at each ranger in this geometry.
-[Fs, ~] = l4_run(p, rs, ang, mkest(5.0, 0.6, 0), 0.12, 1.5);
+[Fs, ~] = l4_run(p, rs, ang, mkest(4.0, 0.6, 0), 0.12, 1.5);
 Hq = @(dx) [0, 0, 1, dx, 0];
 Sq = @(dx) Hq(dx) * Fs.P * Hq(dx)' + p.flt.ekf_sig_w^2;
-rows(end+1, :) = {'D3 L4 +12 cm: q = 0.12^2 / (HPH''+0.03^2) by hand', 0.12^2 / Sq(6.0), Fs.q4(4), 0.02 * 0.12^2 / Sq(6.0)};
-bmin = sqrt(p.flt.ekf_nis_max * [Sq(1.0), Sq(6.0)]);       % L3 (1 m from corner), L4 (6 m)
+rows(end+1, :) = {'D3 L4 +12 cm: q = 0.12^2 / (HPH''+0.03^2) by hand', 0.12^2 / Sq(7.0), Fs.q4(4), 0.02 * 0.12^2 / Sq(7.0)};
+bmin = sqrt(p.flt.ekf_nis_max * [Sq(2.0), Sq(7.0)]);       % L3 (2 m from corner), L4 (7 m)
 
 %% E. Closed loop, O6 run 1 (S9a part C onsets)
 F0 = struct('type', '', 'sensor', 0, 't_on', 0, 'b', 0, 'rate', 0, 'dur', 0, 'prob', 0, 'mag', [0 0], 'frac', 0);
@@ -235,7 +247,7 @@ for c = 1:size(caseE, 1)
     fprintf('   %-30s %-8s %-18s %-12s %12.0f %12.0f %8.2f %8.3f\n', caseE{c, 1}, o.reason, ex, lay, 1000 * tcf, 1000 * td, s.final_rear, s.min_lat);
 end
 fprintf('\nD  Layer 4 sensitivity (still container, steady EKF): smallest bias that trips the\n');
-fprintf('   limit %g: %.1f cm at a ranger 1 m from the corner, %.1f cm at 6 m (= sqrt(limit x (HPH''+3 cm^2))).\n', ...
+fprintf('   limit %g: %.1f cm at a ranger 2 m from the corner, %.1f cm at 7 m (= sqrt(limit x (HPH''+3 cm^2))).\n', ...
         p.flt.ekf_nis_max, 100 * bmin(1), 100 * bmin(2));
 fprintf('   Biases from 17 cm (a step) are also caught by Layer 2, from 30 cm by Layer 3.\n');
 fprintf('\nF  healthy gate: %d runs, %.0f s\n', nF, tF);

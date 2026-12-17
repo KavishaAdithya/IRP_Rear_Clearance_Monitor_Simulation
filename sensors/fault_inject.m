@@ -55,6 +55,9 @@ switch mode
                 case 'bias',     rd = rng_offset(rd, s, f.b, p);
                 case 'drift',    rd = rng_offset(rd, s, f.rate * dt_on, p);
                 case 'stuck'
+                    if isnan(fs.last_rng(s, 2))           % stuck from wake: holds its first frame (A56)
+                        fs.last_rng(s, :) = [rd.range(s), rd.valid(s), rd.amp(s), rd.status(s)];
+                    end
                     h = fs.last_rng(s, :);
                     rd.range(s) = h(1);  rd.valid(s) = logical(h(2));  rd.amp(s) = h(3);  rd.status(s) = h(4);
                 case 'outliers'
@@ -81,6 +84,7 @@ switch mode
             case 'bias',  sc.range = lid_offset(sc.range, f.b, p);
             case 'drift', sc.range = lid_offset(sc.range, f.rate * dt_on, p);
             case 'stuck'
+                if isempty(fs.last_lid), fs.last_lid = sc; end   % stuck from wake: first scan (A56)
                 if ~isempty(fs.last_lid)              % same scan again (ranges and angle grid)
                     sc.range = fs.last_lid.range;
                     if isfield(sc, 'ang_off'), sc.ang_off = fs.last_lid.ang_off; end

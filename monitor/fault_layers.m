@@ -10,8 +10,9 @@ function varargout = fault_layers(mode, varargin)
 %       ranger for 50 ms (Table 16). Layer 2: a valid frame more than 17 cm
 %       from the last accepted one (§7.2) is held out (valid = false); if the
 %       next frame is still that far off, the fault is confirmed (§7 intro).
-%       Not checked during the first 4 valid frames, nor while the monitor's
-%       rear corner (LiDAR / EKF) is within 0.3 m of the ranger (A59).
+%       Not checked during the first 4 valid frames, nor while the ranger is
+%       within 0.3 m of the container's rear end or of either possible front
+%       end (rear corner from the LiDAR / EKF + 20 ft or 40 ft, A59).
 %   [F, use] = fault_layers('scan', F, t, range, angle, est, rng_gap, p)
 %       Every delivered LiDAR scan. Layer 1: < 1,000 valid points in 2 scans
 %       in a row; reference target (building back wall, A57) off by > 6 cm in
@@ -83,7 +84,7 @@ for i = 1:numel(r)
     if ~v(i)                                            % no frame or no target: start again
         F.n_ok(i) = 0;  F.susp(i) = false;  continue;
     end
-    near_end = ~isnan(F.xr) && abs(p.rng.x(i) - F.xr) < p.flt.cross_skip;   % beam on the rear end (A59)
+    near_end = ~isnan(F.xr) && at_end(p.rng.x(i) - F.xr, p);   % beam on a container end (A59)
     if ~near_end && F.n_ok(i) >= p.flt.rng_grace && abs(r(i) - F.r_ref(i)) > lim
         if F.susp(i)
             F = exclude(F, i, t, 2);                    % jump still there: confirmed
@@ -135,7 +136,7 @@ for i = 1:n
     if F.excl(i) || isnan(g(i)), F.c3(i) = 0; continue; end
     dx = p.rng.x(i) - est.x_r;
     e(i) = g(i) - (est.corner_gap + dx * tan(est.psi));
-    if dx > p.flt.cross_skip
+    if dx > p.flt.cross_skip && ~at_end(dx, p)           % beside the side, off both ends (A60)
         cmp(i) = true;  dis(i) = abs(e(i)) > p.flt.cross_max;
         F.e3max(i) = max(F.e3max(i), abs(e(i)));
     elseif dx < -p.flt.cross_skip
@@ -180,7 +181,7 @@ end
 for i = 1:n
     if F.excl(i) || isnan(g(i)), continue; end
     dx = p.rng.x(i) - s(1);
-    if dx <= p.flt.cross_skip, continue; end
+    if dx <= p.flt.cross_skip || at_end(dx, p), continue; end
     F.w_sum(i) = F.w_sum(i) + g(i) - (s(3) + dx * tan(s(4)));
     F.w_n(i) = F.w_n(i) + 1;
 end
@@ -216,6 +217,15 @@ elseif numel(D) >= 2 && max(e(D)) - min(e(D)) <= p.flt.cross_max
 elseif ~F.unisol
     F.unisol = true;  F.t_unisol = t;  F.layer_unisol = L;  F.deg = true;
 end
+end
+
+
+function e = at_end(dx, p)
+% True if a ranger dx metres past the monitor's rear corner (towards the
+% front) is within cross_skip of the rear end or of either possible front
+% end (20 ft or 40 ft container, the only lengths, CA2 App. C): there the
+% beam slides along an end face and the healthy reading changes fast (A59).
+e = any(abs(dx - [0, p.veh.container_lengths]) < p.flt.cross_skip);
 end
 
 
