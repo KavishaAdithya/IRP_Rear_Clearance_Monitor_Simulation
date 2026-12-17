@@ -13,7 +13,7 @@ function p = default_params()
 %       Yaw angles are positive anticlockwise seen from above.
 
 p = struct();
-p.version = 'CA4-params-v1 (2026-11-21)';
+p.version = 'CA4-params-v2 (2026-12-17)';   % v2: step 7 (A39-A44, D19) before the batches
 
 
 
@@ -382,6 +382,14 @@ p.o2.lat_led_y0    = p.thr.lat_stop + 0.01;   % m
 % (common random numbers). 150 = rule of three for < 2 % (R5 level). ASSUMPTION A43
 p.o2.n_per_thr     = 150;
 p.o2.spread_factor_sens = 2;         % sensitivity check: all driver sigmas x 2 (Guide §3)
+p.o2.sens_thr      = [4.0, 4.5, 5.0, 5.5];   % m  thresholds re-run in the sensitivity check (run time)
+p.o2.seed_offset   = 7000;           % run i of the sweep uses seed p.runs.seed_base + 7000 + i (A8)
+p.o2.quick_n       = 10;             % runs per threshold in the 'quick' test mode
+% Worst corner of the A39 draws (all three at their 3-sd edge on the bad
+% side), one run per threshold, error-free sensors. ASSUMPTION A44
+p.o2.worst_drv.reaction  = p.drv.reaction_time + p.drv.spread.trunc * p.drv.spread.reaction;   % 1.8 s
+p.o2.worst_drv.brake_lag = p.drv.brake_lag     + p.drv.spread.trunc * p.drv.spread.brake_lag;  % 0.9 s
+p.o2.worst_drv.decel     = p.drv.decel         - p.drv.spread.trunc * p.drv.spread.decel;      % 3.5 m/s^2
 
 
 
@@ -462,6 +470,7 @@ p.assumptions = {
  'A41','o2.rear_led_y0',               '1.8 m, psi = gamma = 0', 'Rear-led O2 case: lateral gap above 1.5 + 0.05 + 0.15 m, so no lateral warning and the rear caution alone slows the truck (CA2 §6.3). Inside the 2.5 m ranger reach. The container overhangs the platform: a test pose, not a dock.';
  'A42','o2.lat_led_y0',                '0.51 m',  'Lateral-led O2 case: worst truck (3/10 deg) started 1 cm above the lateral stop, so the lateral stop shows at the approach speed (CA2 Table 10 stop column). Test input.';
  'A43','o2.n_per_thr',                 '150',     'Runs per rear caution threshold in the 7b sweep. Zero contacts in 150 shows a contact rate < 2 % at 95 % (rule of three, R5 level). The same 150 draws are used at every threshold (common random numbers).';
+ 'A44','o2.worst_drv',                 '1.8 s, 0.9 s, 3.5 m/s^2', 'Worst corner of the A39 draws: reaction, brake lag and deceleration all at their 3-sd edge on the bad side at once. A bound, not a likely driver (chance about 1e-9 if independent). One run per threshold in O2b part C. Drawn times act on whole 10 ms steps (driver_model rounds the delay), up to 5 ms of round-off.';
  'A27','coverage grid',               '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
