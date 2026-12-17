@@ -103,6 +103,13 @@ p.drv.decel              = 5.0;
 p.drv.lat_stop_rule      = 'correct';
 p.drv.resume_delay       = p.drv.reaction_time;  % s  standstill-straightened -> moving again. ASSUMPTION A36
 p.drv.accel              = p.drv.decel;          % m/s^2 back up to crawl. ASSUMPTION A37
+% Driver spreads for random runs (step 7b onwards, Guide §3A row A and §9 #5).
+% Normal, centred on the CA2 value (a CA2 nominal is the mean), cut at
+% +-trunc x sigma. Not in CA2; to be agreed with the supervisor. ASSUMPTION A39
+p.drv.spread.reaction    = 0.20;     % s     sigma of the 1.2 s reaction time
+p.drv.spread.brake_lag   = 0.10;     % s     sigma of the 0.6 s brake lag
+p.drv.spread.decel       = 0.50;     % m/s^2 sigma of the 5.0 m/s^2 deceleration (lower is worse)
+p.drv.spread.trunc       = 3;        % draws kept inside +-3 sigma (redrawn if outside)
 
 
 %  4. WARNING THRESHOLDS 
@@ -356,6 +363,27 @@ p.runs.per_fault_type    = 60;
 p.runs.seed_base         = 4301;    % Randomness
 
 
+%  10b. O2 MARGINS AND REAR CAUTION SWEEP (build step 7)
+% CA2 Tables 10-11 speeds, plus overspeed cases that bracket the CA2 speeds
+% where a warning stops protecting (lateral stop alone 4.2 km/h, rear caution
+% 5.6 km/h, §6.1-6.2). ASSUMPTION A40
+p.o2.speeds_kmh    = [1, 2, 3, 4];
+p.o2.overspeed_kmh = [4.5, 5.0, 5.6, 6.0];
+% Rear-led case (DECISION D19): a straight truck (psi = gamma = 0) whose
+% lateral gap stays above the lateral caution + hysteresis + R3 error, so the
+% rear caution is the first warning and alone must bring the truck to crawl
+% (the CA2 §6.3 case). 1.8 m is inside the 2.5 m ranger reach. ASSUMPTION A41
+p.o2.rear_led_y0   = 1.8;            % m
+% Lateral-led worst case: worst truck started 1 cm above the lateral stop
+% line, so the lateral stop shows at the approach speed (CA2 Table 10 stop
+% column). ASSUMPTION A42 (test input)
+p.o2.lat_led_y0    = p.thr.lat_stop + 0.01;   % m
+% Rear caution sweep (7b): runs per threshold, same draws at every threshold
+% (common random numbers). 150 = rule of three for < 2 % (R5 level). ASSUMPTION A43
+p.o2.n_per_thr     = 150;
+p.o2.spread_factor_sens = 2;         % sensitivity check: all driver sigmas x 2 (Guide §3)
+
+
 
 %  11. O1 VALIDATION TARGETS
 
@@ -429,7 +457,12 @@ p.assumptions = {
  'A36','drv.resume_delay',             '1.2 s',   'Time from standstill (heading straightened) to moving again = CA2 driver reaction time (App. C). Changes run time only, not any distance.';
  'A37','drv.accel',                    '5.0 m/s^2', 'Speed-up to crawl after the resume delay at the CA2 deceleration (App. C) reused; CA2 gives no acceleration. A real pull-away is likely gentler: that only delays arrival and gives a shorter stop at the rear stop, so this is conservative. 0.056 s, 0.8 cm.';
  'A38','start y0 draw',                'uniform', 'Start lateral gap drawn uniform between the lateral stop line (0.5 m) and the start that just ends at the overhang limit without a lateral stop (start_y0_range). No evidence for a driver placement distribution, so uniform; none drawn above the limit (that case is tested in S5d part E).';
- 'A27','coverage grid',                '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
+ 'A39','drv.spread',                   'N, sd 0.2 s / 0.1 s / 0.5 m/s^2, cut +-3 sd', 'Driver reaction 1.2 s, brake lag 0.6 s and deceleration 5.0 m/s^2 drawn normal about the CA2 values (Guide §3A row A: a nominal is the mean; normal for human timing), cut at 3 sd (reaction 0.6-1.8 s, lag 0.3-0.9 s, decel 3.5-6.5 m/s^2). No source; to be agreed with the supervisor before the batches (Guide §3). Sensitivity: all sd x 2 (step 7b). Used from step 7b.';
+ 'A40','o2.overspeed_kmh',             '4.5, 5.0, 5.6, 6.0 km/h', 'Overspeed cases for O2. CA2 gives no overspeed value; these bracket the CA2 speeds where a single warning stops protecting (lateral stop alone 4.2 km/h, rear caution 5.6 km/h, §6.1-6.2). Above 4 km/h is outside R1 (approach <= 4 km/h), so results are reported, not judged.';
+ 'A41','o2.rear_led_y0',               '1.8 m, psi = gamma = 0', 'Rear-led O2 case: lateral gap above 1.5 + 0.05 + 0.15 m, so no lateral warning and the rear caution alone slows the truck (CA2 §6.3). Inside the 2.5 m ranger reach. The container overhangs the platform: a test pose, not a dock.';
+ 'A42','o2.lat_led_y0',                '0.51 m',  'Lateral-led O2 case: worst truck (3/10 deg) started 1 cm above the lateral stop, so the lateral stop shows at the approach speed (CA2 Table 10 stop column). Test input.';
+ 'A43','o2.n_per_thr',                 '150',     'Runs per rear caution threshold in the 7b sweep. Zero contacts in 150 shows a contact rate < 2 % at 95 % (rule of three, R5 level). The same 150 draws are used at every threshold (common random numbers).';
+ 'A27','coverage grid',               '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -452,6 +485,7 @@ p.decisions = {
  'D16', 'Lateral stop = stop, straighten, resume (user decision, 2026-12-16; A34-A37). Start y0 is drawn (A38), not back-solved; the docked gap is an outcome: about 0.5 - f x (crawl stopping distance), 0.42-0.50 m, overhang <= 0.20 m. Fixes the near-straight case (f near 0 stopped 10.5 m short under 5c). p.drv.lat_stop_rule = ''correct''; S5c keeps ''halt'' (its 5c evidence stands).';
  'D17', 'Lamp priority: rear stop, degraded, lateral stop, rear caution, lateral caution, clear (user decision, 2026-12-16). Under D16 the truck reverses under a steady red, so a fault must not be hidden behind the lateral stop.';
  'D18', 'Scoring (step 6, score_run; user decision 2026-12-16). R1/R2 latency is counted from the MEASURED crossing, as CA2 words R2 ("when the measured gap falls below"): the sample time of the first of the 2 confirming LiDAR scans, or the first step a ranger''s N = 4 filtered reading is below the threshold, whichever is first; to the first step the lamp covers the warning; <= 0.5 s, checked separately from the grey zone (Guide §6). The latency from the TRUE crossing and the overshoot past the line are reported (CA2 §6.6 does not say which crossing). Degraded covers all four warnings (D12). Contact = true rear OR lateral gap reaches 0; the run also ends on side contact.';
+ 'D19', 'O2 rear caution sweep uses a rear-led truck (user decision, 2026-12-17; A41). Under D9/D16 the lateral caution always shows before the rear caution (f <= 0.125; the rear would need f > 0.27), so in normal bay geometry the driver is already at crawl when the rear caution shows and the threshold cannot change the outcome (checked in O2a part E). The sweep therefore uses a straight truck far enough from the wall that only the rear warnings show: the CA2 §6.3 caution-to-crawl case.';
 };
 
 
@@ -515,4 +549,9 @@ assert(abs(p.cov.x_r(end) - p.veh.farthest_corner_x) < 1e-9, 'Coverage grid must
 assert(p.cov.seen_tol > 0, 'No R3 margin left for the coverage sampling tolerance.');
 assert(p.lid.y >= p.site.platform_y_range(1) && p.lid.y <= p.site.platform_y_range(2), ...
     'LiDAR post y = %.2f m is not on the platform.', p.lid.y);
+% O2 (step 7): the rear-led start must stay clear of every lateral warning
+% even with the full R3 error, and inside the ranger reach (A41).
+assert(p.o2.rear_led_y0 > p.thr.lat_caution_off + p.req.R3_tol, 'O2 rear-led start is not clear of the lateral caution.');
+assert(p.o2.rear_led_y0 < p.rng.range_max, 'O2 rear-led start is beyond the ranger reach.');
+assert(all(p.thr.rear_caution_sweep >= p.thr.rear_caution - 1e-9), 'Rear caution sweep starts below the CA2 value.');
 end
