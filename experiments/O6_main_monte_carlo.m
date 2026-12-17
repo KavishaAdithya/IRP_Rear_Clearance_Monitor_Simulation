@@ -31,19 +31,34 @@
 %   carry on after a stop; delete that folder after any parameter change.
 %   Output: printed tables, results/O6_runs.csv, O6_summary.png,
 %   O6_closest_run.png, O6_fail_run_<i>.png for failing runs (quick: *_quick).
+%
+%   STEP 9c (D21): the same 600 seeds with the fault layers ON:
+%       o6_layers = true;  O6_main_monte_carlo        (quick: also o6_quick = true)
+%   Everything else is identical (draws, noise, scoring). Outputs and the
+%   checkpoint get "_layers" in their names (results/O6_ckpt_layers/). D6
+%   then reports false faults (a healthy sensor excluded, a disagreement not
+%   isolated, or the start-up rule, A58) with the rule of three, and part F
+%   compares each run with the layers-off O6 result if its checkpoint
+%   (results/O6_ckpt/o6_runs.mat, same machine) is there. With the layers
+%   on, these R5 / R8 numbers are the final ones (D21); the layers-off O6
+%   result is "warning logic only".
 
 clc;
 if ~exist('o6_quick', 'var') || isempty(o6_quick), o6_quick = false; end
+if ~exist('o6_layers', 'var') || isempty(o6_layers), o6_layers = false; end
 here = fileparts(mfilename('fullpath'));
 root = fileparts(here);
 addpath(root, fullfile(root, 'parameters'), fullfile(root, 'model'), ...
         fullfile(root, 'sensors'), fullfile(root, 'analysis'), fullfile(root, 'monitor'));
 p = default_params();
 p1 = p;  p1.sens.lid_perfect = false;  p1.sens.rng_perfect = false;   % realistic models
+p1.flt.layers_on = o6_layers;                                        % step 9c (D21)
 LP = p.lamp;
 if o6_quick, n = p.o6.quick_n; sfx = '_quick'; mode_str = 'QUICK TEST';
 else,        n = p.o6.n;       sfx = '';       mode_str = 'FULL'; end
 res_dir = fullfile(root, 'results');
+sfx0 = sfx;                                    % layers-off names (for part F)
+if o6_layers, sfx = ['_layers' sfx]; mode_str = [mode_str ', FAULT LAYERS ON (step 9c)']; end
 ck_dir = fullfile(res_dir, ['O6_ckpt' sfx]);
 if ~exist(ck_dir, 'dir'), mkdir(ck_dir); end
 rows = {};
@@ -101,12 +116,20 @@ tC = toc;
 rsn = {R.reason};
 rows(end+1, :) = {'C  all runs done', n, numel(R), 0};
 rows(end+1, :) = {'C  no run hit the time guard (A7)', 0, sum(strcmp(rsn, 'timeout')), 0};
-rows(end+1, :) = {'C  no degraded lamp (no fault logic yet)', 0, sum([R.degraded]), 0};
+if o6_layers
+    % Degraded may appear (a false fault is a RESULT, D6), but only where the
+    % fault layers or the start-up rule acted: anything else would be a bug.
+    rows(end+1, :) = {'C  degraded only where a layer / start-up rule acted', 0, ...
+                      sum([R.degraded] & ~([R.n_excl] > 0 | [R.unisol] | [R.su_deg])), 0};
+else
+    rows(end+1, :) = {'C  no degraded lamp (no fault logic yet)', 0, sum([R.degraded]), 0};
+end
 rows(end+1, :) = {'C  lamp dark only at start-up (A33)', 0, sum([R.dark_late]), 0};
 rows(end+1, :) = {'C  same seed index as planned', 1, yes(isequal([R.seed], p.runs.seed_base + p.o6.seed_offset + (1:n))), 0};
 
 %% Print checks
-fprintf('\nStep 8 O6 main Monte Carlo   (%s)   %s mode\n', p.version, mode_str);
+st_name = 'Step 8 O6 main Monte Carlo';  if o6_layers, st_name = 'Step 9c O6 re-run, fault layers on'; end
+fprintf('\n%s   (%s)   %s mode\n', st_name, p.version, mode_str);
 fprintf('%-56s %9s %9s %10s  %s\n', 'Check', 'Expected', 'Model', 'Diff', 'Result');
 fprintf('%s\n', repmat('-', 1, 96));
 n_fail = 0;
@@ -180,13 +203,53 @@ fprintf('   LiDAR rear gap: max %.1f cm   LiDAR corner gap: max %.1f cm   ranger
 fprintf('   estimates over 15 cm: %d of %d (in %d runs)\n', cnt('err_n_over'), cnt('err_n'), runs_with('err_n_over'));
 fprintf('   Ranger errors are against the container near side, 10 cm from each end skipped (A48).\n');
 
-fprintf('\nD6  False faults: not available until step 9 (no fault layers yet). Step 9 re-runs these %d seeds.\n', n);
+if ~o6_layers
+    fprintf('\nD6  False faults: need the fault layers (step 9c: o6_layers = true re-runs these %d seeds).\n', n);
+else
+    fr6 = [R.n_excl] > 0 | [R.unisol] | [R.su_deg];
+    r6 = rule_of_three(n, sum(fr6), p.req.R5_false_rate);
+    fprintf('\nD6  False faults (healthy runs; a sensor excluded, a disagreement not isolated, or the start-up rule)\n');
+    fprintf('   runs with a false fault: %d of %d (%.2f %%, 95 %% upper bound %.2f %%)\n', sum(fr6), n, 100 * sum(fr6) / n, 100 * r6.upper95);
+    fprintf('   by kind: sensor excluded %d, not isolated %d, start-up rule only %d\n', sum([R.n_excl] > 0), sum([R.unisol]), sum([R.su_deg]));
+    fprintf('   CA2 sets no false-fault target; each one shows degraded, so the driver stops (D12): a usability\n');
+    fprintf('   cost, and a false warning in R5 only if it shows while the true gaps are clear (scored in D1).\n');
+    if any(fr6)
+        fprintf('   %5s %8s %6s %8s %10s\n', 'run', 'sensor', 'layer', 't [s]', 'rear m');
+        ii = find(fr6);
+        for k = ii(1:min(end, 25))
+            sn = 'none';  if R(k).flt_first > 0, sn = sensor_name(R(k).flt_first); elseif R(k).unisol, sn = 'unisol'; end
+            fprintf('   %5d %8s %6d %8.2f %10.3f\n', R(k).i, sn, R(k).flt_layer, R(k).t_flt, R(k).final_rear);
+        end
+        if numel(ii) > 25, fprintf('   ... %d more in the CSV\n', numel(ii) - 25); end
+    end
+end
 fprintf('\nD7  Draws: approach %.2f-%.2f km/h, yaw %.2f-%.2f deg, articulation %.2f-%.2f deg, f %.3f-%.3f,\n', ...
         min([R.v0_kmh]), max([R.v0_kmh]), min([R.psi_deg]), max([R.psi_deg]), min([R.gamma_deg]), max([R.gamma_deg]), min(f0), max(f0));
 fprintf('   start gap %.3f-%.3f m, 40 ft share %.2f, reaction %.2f-%.2f s, decel %.2f-%.2f m/s^2\n', ...
         min([R.y0]), max([R.y0]), mean([R.L] == p.veh.container_len_40ft), min([R.reaction]), max([R.reaction]), ...
         min([R.decel]), max([R.decel]));
 fprintf('Batch time %.0f s (%.1f s per run)\n', tC, mean([R.cpu_s]));
+
+%% F. Step 9c: compare with the layers-off O6 result of the same seeds
+if o6_layers
+    f0ck = fullfile(res_dir, ['O6_ckpt' sfx0], 'o6_runs.mat');
+    fprintf('\nF  Layers on vs off (same seeds)\n');
+    if exist(f0ck, 'file')
+        S0 = load(f0ck);  R0 = S0.rows;
+        if numel(R0) == n
+            same = abs([R.final_rear] - [R0.final_rear]) < 1e-9 & abs([R.final_lat] - [R0.final_lat]) < 1e-9;
+            fprintf('   runs with the same outcome (final rear and lateral gap): %d of %d\n', sum(same), n);
+            fprintf('   runs that differ: %d (of which with a false fault: %d)\n', sum(~same), sum(~same & fr6));
+            fprintf('   R5 / R8 failing runs: layers off %d / %d, layers on %d / %d\n', sum([R0.false] > 0), ...
+                    sum([R0.missed] > 0), sum([R.false] > 0), sum([R.missed] > 0));
+            if any(~same & ~fr6), fprintf('   differ WITHOUT a false fault: runs %s (check)\n', mat2str([R(~same & ~fr6).i])); end
+        else
+            fprintf('   %s holds %d runs, not %d: no comparison.\n', f0ck, numel(R0), n);
+        end
+    else
+        fprintf('   %s not found (run O6 with the layers off on this machine first): no comparison.\n', f0ck);
+    end
+end
 
 %% E. CSV and figures
 f_csv = fullfile(res_dir, ['O6_runs' sfx '.csv']);
@@ -244,8 +307,8 @@ for k = 1:min(3, numel(fi))
 end
 fprintf('By eye (MATLAB): [~, out] = o6_one_run(p1, %d); animate_run(out, p1)\n', R(kc).i);
 
-clear o6_quick                                 % next run is a full run unless set again
+clear o6_quick o6_layers                       % next run is a full, layers-off run unless set again
 if n_fail > 0
-    error('Step 8 check: %d code check(s) FAILED.', n_fail);
+    error('%s: %d code check(s) FAILED.', st_name, n_fail);
 end
 fprintf('All %d code checks PASSED (results above are reported, not judged by the script).\n', size(rows, 1));
