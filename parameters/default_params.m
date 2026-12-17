@@ -13,7 +13,7 @@ function p = default_params()
 %       Yaw angles are positive anticlockwise seen from above.
 
 p = struct();
-p.version = 'CA4-params-v5 (2026-12-17)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21); v5: fault injection (A50-A56)
+p.version = 'CA4-params-v6 (2026-12-17)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21); v5: fault injection (A50-A56); v6: fault layers (A57-A63, D22)
                                             % v2: step 7 (A39-A44, D19) before the batches
 
 
@@ -334,6 +334,33 @@ p.flt.ekf_dt             = 0.02;
 % Watchdog
 p.flt.watchdog_reset     = 0.2;     
 
+% Step 9b: how the layers are run. OFF by default so steps 5-8 (and O6, "warning
+% logic only", D21) run exactly as before; the 9b-9e scripts switch them on.
+p.flt.layers_on          = false;
+p.flt.lid_points_scans   = 2;        % < 1,000 points in 2 scans in a row (CA2 §7 intro: confirm on the next scan)
+p.flt.ref_x              = p.site.building_x_back;   % reference target: building back wall (D1)
+p.flt.ref_band           = 0.50;     % m  points with x < ref_x + 0.5 are taken as the wall.   ASSUMPTION A57
+p.flt.ref_min_pts        = 50;       %    fewer wall points = target not seen (counts as off). ASSUMPTION A57
+p.flt.ref_tol            = p.lid.worst_case_err;     % 6 cm (Table 12).                      ASSUMPTION A57
+p.flt.ref_scans          = 3;        % off for 3 scans (CA2 Table 16)
+p.flt.startup_time       = 0.30;     % s  ranger sees container, lamp still dark -> degraded.  ASSUMPTION A58 (D21)
+p.flt.rng_grace          = p.proc.rng_avg_N;  % valid frames in a row before Layer 2 checks.  ASSUMPTION A59
+p.flt.cross_skip         = 0.30;     % m  rangers this close to the rear corner are skipped;
+                                     %    coverage: a container seen this far past it disagrees. ASSUMPTION A60 (D22)
+% Layer 4 EKF (CA2 §7.4). State [x_r, v, a, psi, f]; LiDAR updates only; rangers tested.
+p.flt.ekf_q_acc          = 5.0;      % m/s^2   speed random walk (driver brake 5 m/s^2, App. C). ASSUMPTION A61
+p.flt.ekf_q_psi          = deg2rad(3) / 1.2;   % rad/s  yaw change: 3 deg in the 1.2 s pause (A35). A61
+p.flt.ekf_q_f            = 0.125 / 1.2;        % 1/s    drift factor: 0.125 in 1.2 s (A35).        A61
+p.flt.ekf_r_x            = p.lid.sigma;        % m      LiDAR rear-gap sd (Table 12).             A61
+p.flt.ekf_r_a            = p.lid.sigma;        % m      LiDAR corner-gap sd.                      A61
+p.flt.ekf_r_psi          = deg2rad(0.2);       % rad    yaw sd (S5a: |yaw error| <= 0.2 deg).     A61
+p.flt.ekf_win            = 0.10;     % s  ranger residual averaged over 10 frames.             ASSUMPTION A62
+p.flt.ekf_sig_w          = 0.03;     % m  healthy windowed ranger error (2.5 surface + 1 mount
+                                     %    + 1 drift, RSS 2.9 cm, Table 12 / A13 / A15).          ASSUMPTION A62
+p.flt.ekf_nis_max        = 14;       % normalised squared residual limit; 2 windows in a row.
+                                     %    Calibrated (C9b, D22): 1.5 x 9.03, rounded up.         ASSUMPTION A63
+p.flt.calib_seed_offset  = 9000;     % calibration runs use seeds seed_base + 9000 + i (not the 600)
+
 % Targets (R4, §7.6)
 p.flt.detect_target      = 0.95;    
 p.flt.isolate_target     = 0.90;     
@@ -516,6 +543,13 @@ p.assumptions = {
  'A54','fi.point_loss_frac',           '50-100 % of returns', 'LiDAR point loss: each return is lost with this probability, fixed per run (a dirty window, fog on the optics). A healthy scan has about 2,010-2,640 valid points (O6 runs), so 50 % leaves about 1,000-1,300 points (near the Layer 1 limit of 1,000, CA2 Table 16) and more loss falls below it.';
  'A55','fi.simult_types',              'two sensors, one fault each', 'Simultaneous faults: two different sensors (of the 5) fail at the same onset, each with a single-sensor fault drawn from bias, stuck, loss, drift, outliers, disconnect. CA2 §7.5 plans for one or two rangers failing; a LiDAR + ranger pair tests the isolation rule of §7.3.';
  'A56','fault set-up',                 'one sensor, uniform; permanent', 'The faulty sensor is drawn uniformly from the 5 (L1-L4, LiDAR; point loss: LiDAR only). A fault stays from onset to the end of the run (except data loss, A52). Stuck-at = the last frame (ranger) or scan (LiDAR) before onset, repeated. Faulty readings stay on the 1 cm output grid and inside the sensor output window (ranger clamped at 0.2 m, D3). The injector draws no random number before onset, so a fault run equals the healthy run of the same seed until then.';
+ 'A57','flt.ref_*',                    'building wall, x < -2.24 m, >= 50 points, 6 cm, 3 scans', 'LiDAR reference target (CA2 Table 16 "target range off by a site-tested value for 3 scans"): the building back wall at x = -2.74 m (D1), always in view behind the post. Test value = median x of the points with x < -2.24 m (nominal post position, raw ranges). Healthy scans: about 470 points, median -2.719 to -2.743 m (9b probe; mount and drift A13/A15). Limit 6 cm = the LiDAR worst-case error (Table 12): a healthy LiDAR cannot exceed it, and the median of hundreds of points removes the random part. Fewer than 50 points = target not seen = off. Only the range is checked; the angle check is not modelled (no heading error, A25).';
+ 'A58','flt.startup_time',             '0.3 s',   'Start-up rule (D21): if a ranger has had a valid reading for 0.3 s and the lamp has not started (no rear face known), show degraded. Healthy start-up is 0.17-0.23 s (step 9.0). Closes the gap where a LiDAR that never finds the face keeps the lamp dark and the driver at approach speed (D15; Step 7 contact).';
+ 'A59','flt.rng_grace',                '4 frames; not within 0.3 m of the rear corner', 'Layer 2 checks a ranger only after 4 valid frames in a row (= N = 4, A30), and not while the monitor''s own rear-corner estimate (LiDAR, or the EKF between scans) is within 0.3 m of the ranger (the A60 band). CA2 §7.2 sizes the 17 cm limit for the container side, where the true change is tiny; at the rear end the beam slides along the rear face, which runs nearly along the beam, and the healthy reading falls 10-20 cm per frame for about 8 frames (C9b calibration: 9 of 60 healthy runs falsely excluded a ranger there before this band was added; first pick-up jump up to 20 cm). A frame held out by Layer 2 does not reset the count; an invalid frame does.';
+ 'A60','flt.cross_skip',               '0.30 m',  'Layer 3 skips a ranger within 0.3 m of the LiDAR rear corner (its 2 deg beam and the 40 ms window straddle the container end; the true gap jumps there, A48). Coverage check (D22): a ranger with a valid reading more than 0.3 m past the rear corner (towards the platform), where the LiDAR says no container can be, disagrees. If its reading fits the container side line extended past the corner (within 30 cm), the LiDAR rear is wrong (LiDAR excluded); otherwise the ranger is (ranger excluded). 0.3 m = the 30 cm cross limit of §7.3 used as a distance.';
+ 'A61','flt.ekf_*',                    'q: 5 m/s^2, 3 deg/1.2 s, 0.125/1.2 s; r: 2 cm, 2 cm, 0.2 deg', 'Layer 4 EKF (CA2 §7.4) tuning, not in CA2. State [x_r, v, a, psi, f] every 0.02 s: x_r -= v dt, a -= f v dt, v / psi / f random walks sized so that over one LiDAR scan period (0.1 s) each can change by its largest real rate x 0.1 s (variance per 0.02 s step = q^2 x 0.1 s x 0.02 s): driver brake 5 m/s^2 (App. C), the D16 straightening 3 deg and f 0.125 in 1.2 s (A35). A first version used the 1.2 s straightening time instead of 0.1 s: the yaw uncertainty between scans then reached about 0.9 deg, which hides about 9 cm at a ranger 10 m along the container, and S9b part D (a 15 cm ranger bias) was missed; changed before any fault run, and Layer 4 recalibrated (A63). Measurement noise from the LiDAR (Table 12 sd 2 cm; yaw error <= 0.2 deg, S5a). Updated from the LiDAR only; rangers are tested against it, never fused, so a biased ranger cannot pull the estimate towards itself.';
+ 'A62','flt.ekf_win, ekf_sig_w',       '0.1 s, 3 cm', 'Layer 4 test: each ranger residual (filtered gap minus the EKF-predicted gap at the ranger) is averaged over 0.1 s (10 frames); q = mean^2 / (HPH^T + 3 cm^2) (normalised squared difference, CA2 §7.4: about 1 when healthy). 3 cm = the healthy systematic ranger error that averaging cannot remove (surface 2.5 cm, mount 1 cm, drift 1 cm, RSS 2.9 cm). Two windows in a row (0.2 s) leave room for the 300 ms indication limit (R4).';
+ 'A63','flt.ekf_nis_max',              '14',       'Layer 4 limit on q, two windows in a row. Calibrated (D22, experiments/C9b_ekf_calibration) on 60 healthy runs from their own seed block (seed_base + 9000 + i, never the 600 of O6 / 9c), Layer 4 measuring but not acting. Rule fixed before running: 1.5 x the largest healthy q, rounded up. Result (after the A61 change): largest healthy q = 9.03 (L4; per ranger 3.09 / 7.55 / 6.37 / 9.03; medians 0.6-2.1, near the about 1 of CA2 §7.4; largest at L4 because a small yaw error grows with the distance from the corner) -> limit 14. The first calibration (before the A61 change) gave 5.49 -> 9 and is superseded. Consequence: Layer 4 needs a ranger bias of about sqrt(14) = 3.7 x the healthy spread (about 11-12 cm) to trip, so 10 cm biases may be missed (reported per bias size in 9d). Same 60 runs, other layers: no false fault (after the A59 rear-end band); largest reference deviation 2.2 cm (limit 6), ranger jump 12 cm (17), LiDAR rear jump 12.2 cm (22), Layer 3 residual 16.9 cm (30). Fixed before any fault run.';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -541,6 +575,7 @@ p.decisions = {
  'D19', 'O2 rear caution sweep uses a rear-led truck (user decision, 2026-12-17; A41). Under D9/D16 the lateral caution always shows before the rear caution (f <= 0.125; the rear would need f > 0.27), so in normal bay geometry the driver is already at crawl when the rear caution shows and the threshold cannot change the outcome (checked in O2a part E). The sweep therefore uses a straight truck far enough from the wall that only the rear warnings show: the CA2 §6.3 caution-to-crawl case.';
  'D20', 'Step 9.0 fixes after the first O6 MATLAB run (user decision, 2026-12-17). (1) Start-up: the first LiDAR scan that sees the rear face sets every LiDAR flag; changes after that need 2 scans (A33; refines D10). Cause: O6 run 139, the only failure, a lamp dark for 0.75 s (missed lateral caution, R8). (2) Rear-face growing tolerance 3.5 -> 5 cm (A31). Cause: corner readings up to 106 cm high in 64 of 600 runs (R3 read-out); Layer 3 (step 9) predicts ranger gaps from this corner. (3) Switch-off hold 1 s for every warning, switching on undelayed (A49). Cause: 333 chatter events in 75 runs (D16 straightened trucks parked inside the 5 cm band). (4) Overhang above the D9 0.20 m limit in 66 of 600 runs (up to 0.236 m) is reported, not changed: overhang = docked gap - 0.302 m, so D9 leaves 2 mm above the 0.5 m target, and a lateral stop up to 3.8 cm early (inside R3) docks the straightened truck wide. A point for S1/S4 (forklift clearance), not a monitor fault. The first O6 result (1 missed in 600, R8 not shown) is reported as found, with these fixes and the re-run.';
  'D21', 'Step 9 set-up (user decision, 2026-12-17, recommended options). (1) The D16 straightening at rest is spread over the 1.2 s resume pause as a linear ramp (A35), so no one-step heading jump reaches the Layer 2/3 checks; S5d and O6 re-run. (2) Start-up degraded rule: degraded if a ranger has seen the container for a set time and the lamp has not started (Layer 1, CA2 §6.5/§7.1; time logged as an assumption when built). (3) Fault runs are separate from the Monte Carlo: the 600 O6 runs stay fault-free; a healthy re-run of the same 600 seeds with Layers 1-4 on counts false faults and gives the final R5/R8; O6 is reported as warning logic only. (4) Each of the 8 CA2 §7.6 fault types gets its own 60 runs, one fault injected per run, own seed block; onset at a random time while the faulty sensor sees the container; faults present at wake-up and the bias-size sweep are separate sets.';
+ 'D22', 'Step 9b set-up (user decision, 2026-12-17, recommended options). (1) A confirmed sensor fault latches until the next wake: degraded stays on for the rest of the manoeuvre, even if the sensor recovers (CA2 silent; a fault needs a person to look at it). (2) Layer 3 adds a coverage check (A60): a ranger reading a container more than 0.3 m past the LiDAR rear corner disagrees; this catches a frozen LiDAR, which caused rear contact in S9a. (3) The Layer 4 limit is calibrated on a separate block of healthy seeds (A63), fixed before any fault run.';
 };
 
 

@@ -32,7 +32,9 @@ function out = simulate_run(p, run)
 %   The monitor and the log readings are the FAULTY readings; the truth of
 %   which sensor is faulty is logged in out.log.flt (K x 5: L1-L4, LiDAR)
 %   for scoring only, and out.log.rng_rx (K x 4) says whether a ranger
-%   frame arrived. out.fault = run.fault.
+%   frame arrived. out.fault = run.fault. With p.flt.layers_on (step 9b) the
+%   monitor's fault state is logged: out.log.excl (K x 5 sensor excluded),
+%   out.log.unisol (K x 1), and out.flt (final fault_layers state).
 %   out.log.corr: 0 none, 1 braking for the lateral stop, 2 at rest,
 %   straightening and waiting, 3 resumed. out.corr: pose at standstill, when
 %   the straightening starts (empty if none).
@@ -128,6 +130,7 @@ out.reason = reason;
 out.contact = strcmp(reason, 'contact');
 out.run = run;
 out.fault = run.fault;
+out.flt = [];  if run.closed_loop && p.flt.layers_on, out.flt = mon.flt; end
 [s, f] = truck_kinematics(state, 0, p); %#ok<ASGLU>  only need f
 out.f = f;                              % drift factor at the end (0 after a correction)
 out.f0 = f0;                            % drift factor at the start
@@ -147,7 +150,7 @@ lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
             'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
             'rng_amp', zr, 'rng_status', zr, 'rng_rx', true(n, n_rng), 'flt', false(n, n_rng + 1), ...
-            'lamp', NaN(n, 1), 'corr', z, ...
+            'lamp', NaN(n, 1), 'corr', z, 'excl', false(n, n_rng + 1), 'unisol', false(n, 1), ...
             'w_rng_c', false(n, n_rng), 'w_rng_s', false(n, n_rng));
 end
 
@@ -266,7 +269,10 @@ if sl.n > 0 && sl.k(sl.n) == k
     scan = struct('range', sl.range(sl.n, :), 'angle', sl.angle + sl.ang_off(sl.n), ...
                   't_offset', sl.t_offset);
 end
-[mon, st] = monitor_step(mon, lg.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p);
+[mon, st] = monitor_step(mon, lg.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p, lg.rng_rx(k, :));
+if isfield(st, 'flt')                                % step 9b: fault state shown (log only)
+    lg.excl(k, :) = st.flt.excl;  lg.unisol(k) = st.flt.unisol;
+end
 lg.lamp(k) = st.wo.lamp;
 lg.w_rng_c(k, :) = st.wo.rng_on(1, :);  lg.w_rng_s(k, :) = st.wo.rng_on(2, :);
 if ~isempty(st.est)

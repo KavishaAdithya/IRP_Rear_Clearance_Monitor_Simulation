@@ -15,6 +15,7 @@ function E = monitor_replay(out, p)
 %     w_rng_c, w_rng_s  K x 4 caution / stop flag of each ranger (before delay)
 %     w_lid   K x 4 LiDAR confirmed flags (before delay; NaN = not known)
 %     w_av    K x 2 [any ranger gap, rear face fresh] (before delay)
+%     excl    K x 5 sensors excluded, unisol K x 1 (step 9b, p.flt.layers_on)
 
 lg = out.log;  sc = out.scans;
 K = numel(lg.t);  S = numel(sc.t);  n = p.rng.n;
@@ -28,6 +29,7 @@ E.lid_ok = false(S, 1);  E.y_pred = NaN(S, n);
 E.t = lg.t(:);
 E.lamp = NaN(K, 1);  E.w_rng = NaN(K, 2);  E.w_rng_c = false(K, n);  E.w_rng_s = false(K, n);
 E.w_lid = NaN(K, 4);  E.w_av = NaN(K, 2);
+E.excl = false(K, n + 1);  E.unisol = false(K, 1);     % step 9b fault state (layers on)
 
 scan_at = zeros(K, 1);  scan_at(E.scan_k) = 1:S;      % which scan is delivered at step k
 for k = 1:K
@@ -37,7 +39,9 @@ for k = 1:K
         scan = struct('range', sc.range(s, :), 'angle', sc.angle + sc.ang_off(s), ...
                       't_offset', sc.t_offset);
     end
-    [mon, st] = monitor_step(mon, E.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p);
+    rx = [];  if isfield(lg, 'rng_rx'), rx = lg.rng_rx(k, :); end
+    [mon, st] = monitor_step(mon, E.t(k), lg.rng_range(k, :), lg.rng_valid(k, :), scan, p, rx);
+    if isfield(st, 'flt'), E.excl(k, :) = st.flt.excl;  E.unisol(k) = st.flt.unisol; end
     E.rng_gap(k, :) = st.rng_gap;
     if s > 0
         e = st.est;

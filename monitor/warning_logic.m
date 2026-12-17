@@ -1,4 +1,4 @@
-function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
+function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p, fi)
 % warning_logic  One 10 ms step of the warning logic (step 5b).
 %   Inputs:
 %     mon      monitor memory (monitor_init); this function uses mon.warn
@@ -7,6 +7,8 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
 %     scan     [] if no LiDAR scan was delivered this step, otherwise a struct
 %              with fields lid_ok, rear_gap, corner_gap (from estimate_gaps)
 %     p        parameters
+%     fi       (optional, step 9b) fault input: fi.deg = a confirmed fault
+%              (fault_layers), fi.lid_excl = LiDAR excluded. [] = none.
 %   Outputs: mon (updated) and wo:
 %     lamp     lamp state shown now (p.lamp codes, p.lamp.OFF before start)
 %     rng      1 x 2 ranger decision now [any lateral caution, any stop]
@@ -31,6 +33,11 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
 %   - Delays (A32): ranger flags 30 ms, LiDAR flags 70 ms, "missing" 20 ms.
 %   - Lamp OFF until both gaps are first known (A33); priority D10 as
 %     changed by D17 (p.lamp.priority).
+%   - Faults (step 9b, CA2 §7.5): a confirmed fault shows degraded after the
+%     20 ms lamp delay (Table 14), also before the lamp has started; an
+%     excluded LiDAR clears its flags at once (rear gap unknown). Start-up
+%     rule (D21, A58, with p.flt.layers_on): a ranger gap available for
+%     0.3 s while the lamp has not started -> degraded (latched, D22).
 %   - Switch-off hold (step 9.0, D20, A49): a warning that has shown stays
 %     on until its trigger has been absent for p.proc.warn_off_hold (1 s).
 %     Switching on is not delayed. Stops lamp chatter when a gap sits inside
@@ -38,6 +45,12 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p)
 %     at a constant gap just above the 0.5 m line).
 
 w = mon.warn;
+if nargin < 6, fi = []; end
+fdeg = false;
+if ~isempty(fi)
+    fdeg = fi.deg;
+    if fi.lid_excl, w.lid_conf(:) = NaN;  w.lid_pend(:) = NaN;  w.lid_cnt(:) = 0;  w.t_last_face = -Inf; end
+end
 
 % ---- 1. Ranger decisions (every frame), with hysteresis ----
 on_thr  = [p.thr.lat_caution;     p.thr.lat_stop];
@@ -91,16 +104,28 @@ if ~face_fresh
     w.lid_conf(:) = NaN;  w.lid_pend(:) = NaN;  w.lid_cnt(:) = 0;   % must re-confirm
 end
 av_now = [any(~isnan(rng_gap)), face_fresh];
+if p.flt.layers_on                             % start-up rule (A58)
+    if av_now(1)
+        if isnan(w.t_rng_on), w.t_rng_on = t; end
+    else
+        w.t_rng_on = NaN;
+    end
+    if ~w.started && ~isnan(w.t_rng_on) && t - w.t_rng_on >= p.flt.startup_time - 1e-9
+        w.su_deg = true;
+    end
+end
 
 % ---- 3. Delay lines: what reaches the lamp now was decided d steps ago ----
 [w.q_rng, R] = shift(w.q_rng, double(rng_now));
 [w.q_lid, L] = shift(w.q_lid, w.lid_conf);
 [w.q_av,  A] = shift(w.q_av,  double(av_now));
+[w.q_deg, Dg] = shift(w.q_deg, double(fdeg || w.su_deg));
 
 % ---- 4. Lamp state ----
 if ~w.started && all(~isnan(L)), w.started = true; end
 if ~w.started
     lamp = p.lamp.OFF;
+    if Dg == 1, lamp = p.lamp.DEGRADED; end      % a fault shows even before the start (R4)
 else
     rear_ok = A(2) == 1 && ~isnan(L(1));
     lat_ok  = A(1) == 1 || (A(2) == 1 && ~isnan(L(3)));
@@ -110,7 +135,7 @@ else
             R(1) == 1 || L(3) == 1];           % lateral caution
     w.t_trig(trig) = t;                        % last step each warning was triggered
     held = (t - w.t_trig) < p.proc.warn_off_hold - 1e-9;   % switch-off hold (A49)
-    act = [held(1), held(2), ~rear_ok || ~lat_ok, held(3), held(4), ...
+    act = [held(1), held(2), ~rear_ok || ~lat_ok || Dg == 1, held(3), held(4), ...
            true];                              % clear (only reached if nothing above)
     LP = p.lamp;
     on = [LP.REAR_STOP, LP.LAT_STOP, LP.DEGRADED, LP.REAR_CAUTION, LP.LAT_CAUTION, LP.CLEAR];
