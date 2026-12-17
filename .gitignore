@@ -10,5 +10,5 @@
 *.pdf
 *.drawio
 # O2b batch checkpoints and quick-test outputs (step 7b)
-results/O2b_ckpt*/
+results/*_ckpt*/
 results/*_quick*

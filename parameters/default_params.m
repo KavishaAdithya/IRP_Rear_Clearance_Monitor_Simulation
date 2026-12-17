@@ -393,6 +393,21 @@ p.o2.worst_drv.decel     = p.drv.decel         - p.drv.spread.trunc * p.drv.spre
 
 
 
+%  10c. O6 MAIN MONTE CARLO (build step 8)
+% 600 fault-free runs in normal bay geometry (D16, rear caution 4.0 m).
+% Each run draws (Guide §3A, §6): container 20/40 ft; yaw and articulation
+% uniform from 0 to their CA2 limits (A47); start lateral gap uniform in
+% start_y0_range (A38); approach speed uniform 1-4 km/h (A45); driver (A39);
+% sensor realisation (A13-A18); LiDAR timing phase. Crawl speed stays at the
+% 1 km/h limit (A46). Start: rear near corner at x = 16 m (App. A).
+p.o6.n            = p.runs.fault_free;     % 600 (CA2 §6.10)
+p.o6.quick_n      = 20;                    % runs in the 'quick' test mode
+p.o6.seed_offset  = 8000;                  % run i uses seed p.runs.seed_base + 8000 + i (A8); step 9 re-runs the same seeds
+p.o6.speed_kmh    = [1, 4];                % approach speed range, uniform. ASSUMPTION A45
+p.o6.yaw_deg      = [0, p.veh.yaw_max_deg];           % uniform. ASSUMPTION A47
+p.o6.gamma_deg    = [0, p.veh.articulation_max_deg];  % uniform. ASSUMPTION A47
+p.o6.err_end_band = 0.10;                 % m  R3 ranger error read-out skips 10 cm at each container end. ASSUMPTION A48
+
 %  11. O1 VALIDATION TARGETS
 
 p.val.f                 = 0.125;     
@@ -471,6 +486,10 @@ p.assumptions = {
  'A42','o2.lat_led_y0',                '0.51 m',  'Lateral-led O2 case: worst truck (3/10 deg) started 1 cm above the lateral stop, so the lateral stop shows at the approach speed (CA2 Table 10 stop column). Test input.';
  'A43','o2.n_per_thr',                 '150',     'Runs per rear caution threshold in the 7b sweep. Zero contacts in 150 shows a contact rate < 2 % at 95 % (rule of three, R5 level). The same 150 draws are used at every threshold (common random numbers).';
  'A44','o2.worst_drv',                 '1.8 s, 0.9 s, 3.5 m/s^2', 'Worst corner of the A39 draws: reaction, brake lag and deceleration all at their 3-sd edge on the bad side at once. A bound, not a likely driver (chance about 1e-9 if independent). One run per threshold in O2b part C. Drawn times act on whole 10 ms steps (driver_model rounds the delay), up to 5 ms of round-off.';
+ 'A45','o6.speed_kmh',                  'uniform 1-4 km/h', 'Approach speed in the O6 runs: uniform over the span CA2 Table 10 uses (Guide §3A row B: 1-4 km/h in normal runs). CA2 gives no distribution; uniform because it is a bounded range with no evidence of a preferred speed. Above 4 km/h is an O8 stress case.';
+ 'A46','crawl speed in O6',             '1.0 km/h (fixed)', 'Crawl speed held at the CA2 limit (App. C: 1 km/h) in every run. Guide §3A says "up to 1 km/h" but gives no lower bound; a slower crawl only shortens the stop, so the limit is the worst case.';
+ 'A47','o6.yaw_deg, o6.gamma_deg',      'uniform 0-3 deg, 0-10 deg', 'Yaw and articulation uniform from 0 to their CA2 limits (App. C), both >= 0: the truck drifts towards the wall (the CA2 §6.1 case; Guide §3A: uniform for bounded angles). Negative yaw puts the front corner nearest the wall, which no sensor measures (D7 limitation); start_y0_range is also written for psi >= 0.';
+ 'A48','o6.err_end_band',               '0.10 m',  'The O6 R3 error read-out compares each ranger''s filtered reading with the container near side, and skips readings with the ranger within 10 cm of either container end. There the 2 deg beam (6 cm wide at 1.7 m) and the 40 ms N = 4 window (4.4 cm at 4 km/h) straddle the end, and the true gap at the ranger jumps along the slanted rear face. That is coverage (O5, S4e), not reading error. The 4 frames (40 ms) after the heading is straightened at rest (D16, A35) are also skipped: the side jumps by up to (x_i - x_r) tan(psi), about 16 cm at L4, in one step, an idealisation the N = 4 window needs 4 frames to follow. The warnings are still scored against the full truth by score_run.';
  'A27','coverage grid',               '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
 };
 
