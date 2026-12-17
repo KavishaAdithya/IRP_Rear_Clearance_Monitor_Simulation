@@ -13,7 +13,7 @@ function p = default_params()
 %       Yaw angles are positive anticlockwise seen from above.
 
 p = struct();
-p.version = 'CA4-params-v4 (2026-12-17)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21)
+p.version = 'CA4-params-v5 (2026-12-17)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21); v5: fault injection (A50-A56)
                                             % v2: step 7 (A39-A44, D19) before the batches
 
 
@@ -339,7 +339,18 @@ p.flt.detect_target      = 0.95;
 p.flt.isolate_target     = 0.90;     
 p.flt.bias_min_detect    = 0.10;     
 p.flt.fault_types = {'bias','stuck','loss','drift','outliers', ...
-                     'lidar_point_loss','disconnect','simultaneous'};  
+                     'point_loss','disconnect','simultaneous'};  
+
+% Fault injection (step 9a, sensors/fault_inject + fault_draw). CA2 §7.6 names
+% the 8 types; only the 10 cm bias is sized in CA2. The rest are ASSUMPTIONS.
+p.fi.bias_mag         = [0.10, 0.30];  % m  |bias| uniform, random sign.            ASSUMPTION A50
+p.fi.drift_rate       = [0.05, 0.10];  % m/s |rate| uniform, random sign.            ASSUMPTION A51
+p.fi.loss_dur         = [0.3, 1.0];    % s  output stops this long, then returns.   ASSUMPTION A52
+p.fi.rng_outlier_prob = 0.10;          %    share of ranger frames hit.             ASSUMPTION A53
+p.fi.lid_outlier_prob = 0.05;          %    share of LiDAR target points hit.       ASSUMPTION A53
+p.fi.outlier_mag      = [0.30, 1.50];  % m  outlier size uniform, random sign.      ASSUMPTION A53
+p.fi.point_loss_frac  = [0.5, 1.0];    %    share of LiDAR returns lost, uniform.   ASSUMPTION A54
+p.fi.simult_types     = {'bias','stuck','loss','drift','outliers','disconnect'};  % ASSUMPTION A55
 
 
 %  9. SIMULATION ENGINE 
@@ -498,6 +509,13 @@ p.assumptions = {
  'A48','o6.err_end_band',               '0.10 m',  'The O6 R3 error read-out compares each ranger''s filtered reading with the container near side, and skips readings with the ranger within 10 cm of either container end. There the 2 deg beam (6 cm wide at 1.7 m) and the 40 ms N = 4 window (4.4 cm at 4 km/h) straddle the end, and the true gap at the ranger jumps along the slanted rear face. That is coverage (O5, S4e), not reading error. Since step 9.0 the straightening at rest is a 1.2 s ramp (A35, D21), so no frames after it are skipped (the side moves at most about 1.3 mm per step at L4). The warnings are still scored against the full truth by score_run.';
  'A27','coverage grid',               '5 cm, 1 deg, 5 gaps', 'O5 map grid: rear x 0.05-16 m in 5 cm steps; yaw -3 to +3 deg in 1 deg steps (CA2 gives |psi| <= 3 deg, both signs taken); lateral gaps 0.151/0.5/1.0/1.5/1.7 m (1.0 m is a filler). End zones re-scanned in 1 cm steps, +-25 cm. "Seen" = sampling error <= 7 cm (R3 minus LiDAR CA4 worst case).';
  'A49','proc.warn_off_hold',             '1.0 s',   'Switch-off hold (step 9.0, D20): a warning that has shown stays on until its trigger (ranger flag or confirmed LiDAR flag, with the 5 cm hysteresis) has been absent for 1 s; switching on is not delayed, so R1/R2 latency is unchanged and the change is on the safe side. CA2 §6.9 sizes the 5 cm band for a gap that moves through it; under D16 a straightened truck creeps for up to about 40 s at a constant gap just above the 0.5 m line, and the filtered ranger noise (about 1.3 cm) carries the reading across both edges of the band now and then (O6: 333 chatter events in 75 runs, mostly near-straight trucks). 1 s = the chatter window used in scoring (lamp back to a state it left < 1 s before). Degraded is not held.';
+ 'A50','fi.bias_mag',                  '10-30 cm, random sign', 'Bias fault size, uniform. 10 cm = the CA2 §7.6 detection floor (>= 95 % of biases >= 10 cm); 30 cm = the Layer 3 cross-sensor limit (CA2 §7.3), above which the cross check must catch it. Smaller biases sit inside the R3 15 cm error budget and are not a fault. A bias-size sweep (10/15/20/30 cm) is run as a separate set (D21).';
+ 'A51','fi.drift_rate',                '5-10 cm/s, random sign', 'Drift fault: offset grows linearly from 0 at onset. A test signal, not a physical rate: temperature drift is far slower and is already in A15 (+-1 cm). The rate makes the drift reach the 10 cm detection floor 1-2 s after onset, inside the time a ranger sees the container (L1 sees it for only a few seconds at crawl). Detection is timed from the moment the offset reaches 10 cm.';
+ 'A52','fi.loss_dur',                  '0.3-1.0 s',  'Data loss: the sensor stops sending for this long, then sends again (a loose connector or bus burst). Longer than both Layer 1 timeouts (ranger 50 ms, LiDAR 0.2 s, CA2 Table 16) so every loss is detectable; a shorter gap is ridden through by design (N = 4 averaging, 2-scan confirmation). Disconnection is the same with no end.';
+ 'A53','fi.outlier_*',                 'ranger 10 % of frames, LiDAR 5 % of target points; 30-150 cm', 'Outliers: a hit frame (ranger) or point (LiDAR) is moved by a random 30-150 cm, either sign (multipath, a stray reflection). 30 cm is above the Layer 2 jump limits (17 cm ranger, 22 cm LiDAR, CA2 §7.2) and the cross limit; 1.5 m stays inside the bay. Rates chosen so a ranger sees about 10 hits a second.';
+ 'A54','fi.point_loss_frac',           '50-100 % of returns', 'LiDAR point loss: each return is lost with this probability, fixed per run (a dirty window, fog on the optics). A healthy scan has about 2,010-2,640 valid points (O6 runs), so 50 % leaves about 1,000-1,300 points (near the Layer 1 limit of 1,000, CA2 Table 16) and more loss falls below it.';
+ 'A55','fi.simult_types',              'two sensors, one fault each', 'Simultaneous faults: two different sensors (of the 5) fail at the same onset, each with a single-sensor fault drawn from bias, stuck, loss, drift, outliers, disconnect. CA2 §7.5 plans for one or two rangers failing; a LiDAR + ranger pair tests the isolation rule of §7.3.';
+ 'A56','fault set-up',                 'one sensor, uniform; permanent', 'The faulty sensor is drawn uniformly from the 5 (L1-L4, LiDAR; point loss: LiDAR only). A fault stays from onset to the end of the run (except data loss, A52). Stuck-at = the last frame (ranger) or scan (LiDAR) before onset, repeated. Faulty readings stay on the 1 cm output grid and inside the sensor output window (ranger clamped at 0.2 m, D3). The injector draws no random number before onset, so a fault run equals the healthy run of the same seed until then.';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.

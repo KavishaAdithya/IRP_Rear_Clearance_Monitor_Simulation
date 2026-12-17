@@ -27,6 +27,12 @@ function out = simulate_run(p, run)
 %   rear corner, A35); then the driver reverses on at crawl (A36, A37) under
 %   the steady red (A34). The run ends at standstill only after the final stop
 %   (rear stop or degraded).
+%   run.fault (optional, step 9a): fault struct array (fault_draw, with t_on
+%   set) applied by fault_inject between the sensor models and the monitor.
+%   The monitor and the log readings are the FAULTY readings; the truth of
+%   which sensor is faulty is logged in out.log.flt (K x 5: L1-L4, LiDAR)
+%   for scoring only, and out.log.rng_rx (K x 4) says whether a ranger
+%   frame arrived. out.fault = run.fault.
 %   out.log.corr: 0 none, 1 braking for the lateral stop, 2 at rest,
 %   straightening and waiting, 3 resumed. out.corr: pose at standstill, when
 %   the straightening starts (empty if none).
@@ -35,12 +41,14 @@ if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
 if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
 if ~isfield(run, 'lid_phase') || isempty(run.lid_phase), run.lid_phase = 0; end
 if ~isfield(run, 'closed_loop') || isempty(run.closed_loop), run.closed_loop = false; end
+if ~isfield(run, 'fault'), run.fault = []; end
 if ~isfield(run, 'events'), run.events = struct('type', {}, 'trigger', {}, 'value', {}); end
 if run.closed_loop
     assert(run.sensors, 'simulate_run: closed loop needs run.sensors = true.');
     assert(isempty(run.events), 'simulate_run: closed loop takes no scripted events (lamp only).');
 end
 bay = bay_geometry(p);
+fs = fault_inject('init', p, run.fault);
 
 state = struct('x', run.x0, 'y', run.y0, 'psi', run.psi, 'gamma', run.gamma);
 if run.closed_loop
@@ -63,7 +71,7 @@ nmax = round(p.sim.t_max / p.sim.dt) + 1;
 lg = new_log(nmax, p.rng.n);
 sl = new_scan_log(run.sensors, nmax, p);
 k = 1;
-[lg, sl] = log_step(lg, sl, k, 0, state, drv, run, bay, p);
+[lg, sl, fs] = log_step(lg, sl, fs, k, 0, state, drv, run, bay, p);
 lg.corr(k) = cs;
 if run.closed_loop, [mon, lg, sl] = monitor_at(mon, lg, sl, k, p); end
 out.event_log = struct('type', {}, 't', {}, 'x', {}, 'y', {}, 'rear_gap', {});
@@ -102,7 +110,7 @@ while true
                           'psi_before', lg.psi(k), 'gamma_before', lg.gamma(k));
     end
     k = k + 1;
-    [lg, sl] = log_step(lg, sl, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
+    [lg, sl, fs] = log_step(lg, sl, fs, k, (k - 1) * p.sim.dt, state, drv, run, bay, p);
     lg.corr(k) = cs;
     if run.closed_loop, [mon, lg, sl] = monitor_at(mon, lg, sl, k, p); end
 end
@@ -119,6 +127,7 @@ end
 out.reason = reason;
 out.contact = strcmp(reason, 'contact');
 out.run = run;
+out.fault = run.fault;
 [s, f] = truck_kinematics(state, 0, p); %#ok<ASGLU>  only need f
 out.f = f;                              % drift factor at the end (0 after a correction)
 out.f0 = f0;                            % drift factor at the start
@@ -137,7 +146,8 @@ z = zeros(n, 1);  zr = NaN(n, n_rng);
 lg = struct('t', z, 'x', z, 'y', z, 'psi', z, 'gamma', z, 'v', z, ...
             'phase', z, 'rear_gap', z, 'lat_gap', z, 'align_offset', z, ...
             'lat_gap_rng', zr, 'rng_range', zr, 'rng_valid', false(n, n_rng), ...
-            'rng_amp', zr, 'rng_status', zr, 'lamp', NaN(n, 1), 'corr', z, ...
+            'rng_amp', zr, 'rng_status', zr, 'rng_rx', true(n, n_rng), 'flt', false(n, n_rng + 1), ...
+            'lamp', NaN(n, 1), 'corr', z, ...
             'w_rng_c', false(n, n_rng), 'w_rng_s', false(n, n_rng));
 end
 
@@ -157,9 +167,10 @@ sl.est = struct('lid_ok', false(ns, 1), 'rear_gap', z, 'corner_gap', z, 't_meas'
 end
 
 
-function [lg, sl] = log_step(lg, sl, k, t, state, drv, run, bay, p)
+function [lg, sl, fs] = log_step(lg, sl, fs, k, t, state, drv, run, bay, p)
 % Store one row: time, rear corner position, angles, speed, phase, true gaps,
-% and (when sensors are on) the sensor readings for this step.
+% and (when sensors are on) the sensor readings for this step, after the
+% fault injector (step 9a).
 g = container_geometry(state, run.L, p);
 lg.t(k) = t;            lg.x(k) = state.x;       lg.y(k) = state.y;
 lg.psi(k) = state.psi;  lg.gamma(k) = state.gamma;
@@ -168,8 +179,11 @@ lg.rear_gap(k) = g.rear_gap;   lg.lat_gap(k) = g.lat_gap;
 lg.align_offset(k) = g.align_offset;
 lg.lat_gap_rng(k, :) = g.lat_gap_rng;
 
+lg.flt(k, :) = fault_inject('truth', fs, t);     % scoring only
 if ~sl.on, return; end
 rd = ranger_model(g, bay, p, run.sr);
+[rd, fs] = fault_inject('rng', fs, rd, t, p);
+lg.rng_rx(k, :) = rd.rx;
 lg.rng_range(k, :) = rd.range;
 lg.rng_valid(k, :) = rd.valid;
 lg.rng_amp(k, :) = rd.amp;
@@ -179,7 +193,8 @@ if p.sens.lid_perfect
     % Step 3: snapshot of the current pose on every 10th step.
     if mod(k - 1, m) == 0
         sc = lidar_model(g, bay, p);
-        sl = store_scan(sl, sc, t, k);
+        [sc, fs] = fault_inject('lid', fs, sc, t, p);
+        if ~isempty(sc), sl = store_scan(sl, sc, t, k); end
     end
 elseif k > m && mod(k - 1 - run.lid_phase, m) == 0
     % Step 4c: a scan delivered now was measured over the last 100 ms. Slot j
@@ -193,7 +208,8 @@ elseif k > m && mod(k - 1 - run.lid_phase, m) == 0
         G(j) = container_geometry(st, run.L, p);
     end
     sc = lidar_model(G, bay, p, run.sr);
-    sl = store_scan(sl, sc, t, k);
+    [sc, fs] = fault_inject('lid', fs, sc, t, p);       % sc = [] when no scan arrives
+    if ~isempty(sc), sl = store_scan(sl, sc, t, k); end
 end
 end
 
