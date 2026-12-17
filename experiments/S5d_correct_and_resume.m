@@ -93,7 +93,15 @@ for c = 1:2
     % only by that step's drift, not by the turn (A35).
     rows(end+1, :) = {[nm 'straightening leaves the gap unchanged [m]'], ...
                       lg.y(kc - 1) - f0 * (lg.x(kc - 1) - lg.x(kc)), lg.y(kc), 1e-12};
-    rows(end+1, :) = {[nm 'psi, gamma = 0 after the correction'], 0, max(abs([lg.psi(kc:end); lg.gamma(kc:end)])), 0};
+    kr = ev_k(out, 'resume');
+    % A35: psi and gamma ramp linearly to 0 over the 1.2 s pause (A36), so
+    % each 10 ms step turns by 1/120 of the heading at standstill.
+    % Row kr is the pose at the START of the resume step; the last ramp step
+    % (psi = 0) is applied in that step before the truck moves, so the logged
+    % pose is straight from row kr + 1, the first row after any motion.
+    rows(end+1, :) = {[nm 'psi, gamma = 0 once moving again'], 0, max(abs([lg.psi(kr+1:end); lg.gamma(kr+1:end)])), 0};
+    rows(end+1, :) = {[nm 'yaw step during the pause = psi/120 [deg]'], rad2deg(lg.psi(kc)) / round(p.drv.resume_delay / dt), ...
+                      rad2deg(max(abs(diff(lg.psi(kc:kr+1))))), 1e-9};
     rows(end+1, :) = {[nm 'lateral gap constant after it [m]'], 0, max(lg.lat_gap(kc:end)) - min(lg.lat_gap(kc:end)), 1e-12};
     kl = ev_k(out, 'lat_stop');  vl = lg.v(kl);
     rows(end+1, :) = {[nm 'speed at the lateral stop <= crawl (R1.2)'], 1, yes(vl <= v_c + 1e-9), 0};
@@ -103,7 +111,6 @@ for c = 1:2
                       yes(lg.lat_gap(end) >= p.thr.lat_stop - p.req.R3_tol - f0 * p.val.stop_dist(1)), 0};
     rows(end+1, :) = {[nm 'true gap at the lateral stop within R3 15 cm'], 1, ...
                       yes(p.thr.lat_stop - lg.lat_gap(kl) <= p.req.R3_tol), 0};
-    kr = ev_k(out, 'resume');
     rows(end+1, :) = {[nm 'resume 1.2 s after standstill (A36) [s]'], p.drv.resume_delay, lg.t(kr) - lg.t(kc), dt + 1e-9};
     ks = ev_k(out, 'stop');  vs = lg.v(ks);
     rows(end+1, :) = {[nm 'final stop is the rear stop'], LP.REAR_STOP, lg.lamp(ks), 0};
@@ -323,7 +330,7 @@ for c = 1:2
     plot(lg.t, rad2deg(lg.psi), 'k-', lg.t, rad2deg(lg.gamma), 'k--', 'LineWidth', 1.2);
     grid on;  box on;  xlabel('t (s)');  ylabel('angle (deg)');
     legend({'yaw \psi', 'articulation \gamma'}, 'Location', 'northeast');
-    title('heading straightened at standstill (A35)');
+    title('heading straightened at standstill over the 1.2 s pause (A35)');
 end
 res_dir = fullfile(root, 'results');
 if ~exist(res_dir, 'dir'), mkdir(res_dir); end

@@ -22,12 +22,14 @@ function out = simulate_run(p, run)
 %   without re-running the monitor: t, lamp, w_rng_c, w_rng_s (K x 4 ranger
 %   flags before delay), scan_t, scan_k, lid_ok, rear_gap, corner_gap, t_meas.
 %   p.drv.lat_stop_rule = 'correct' (step 5d, D16): the first lateral stop
-%   makes the driver stop; at standstill the heading is straightened (psi =
-%   gamma = 0, about the near rear corner, A35); after p.drv.resume_delay the
-%   driver reverses on at crawl (A36, A37) under the steady red (A34). The run
-%   ends at standstill only after the final stop (rear stop or degraded).
-%   out.log.corr: 0 none, 1 braking for the lateral stop, 2 straightened and
-%   waiting, 3 resumed. out.corr: pose when straightened (empty if none).
+%   makes the driver stop; at standstill the heading is straightened (psi and
+%   gamma ramp linearly to 0 over the p.drv.resume_delay pause, about the near
+%   rear corner, A35); then the driver reverses on at crawl (A36, A37) under
+%   the steady red (A34). The run ends at standstill only after the final stop
+%   (rear stop or degraded).
+%   out.log.corr: 0 none, 1 braking for the lateral stop, 2 at rest,
+%   straightening and waiting, 3 resumed. out.corr: pose at standstill, when
+%   the straightening starts (empty if none).
 
 if ~isfield(run, 'sensors') || isempty(run.sensors), run.sensors = false; end
 if ~isfield(run, 'sr') || isempty(run.sr), run.sr = sensor_realisation(p, 'nominal'); end
@@ -52,6 +54,7 @@ ev = run.events;
 fired = false(1, numel(ev));
 lamp_fired = false(1, 3);                       % [caution, lateral stop, final stop] sent (lamp_to_event)
 cs = 0;  n_wait = 0;                            % correction state (5d), steps waited
+psi_c = 0;  gam_c = 0;                          % heading at standstill, ramped to 0 (A35)
 n_resume = round(p.drv.resume_delay / p.sim.dt);
 out.corr = [];
 f0 = sin(run.psi) + (p.veh.L3 / p.veh.L2) * sin(run.gamma);
@@ -73,8 +76,12 @@ while true
     if run.closed_loop
         [name, lamp_fired, out.event_log] = lamp_event(lg, k, lamp_fired, out.event_log, p);
         if strcmp(name, 'lat_stop'), cs = 1; end
-        if cs == 2 && ~lamp_fired(3)            % straightened: wait, then resume (A36)
+        if cs == 2 && ~lamp_fired(3)            % at rest: straighten, wait, then resume (A36)
             n_wait = n_wait + 1;
+            % Linear ramp about the near rear corner (A35): psi and gamma reach 0
+            % on the step the driver may move again, so he resumes straight.
+            fr = max(0, 1 - n_wait / n_resume);
+            state.psi = psi_c * fr;  state.gamma = gam_c * fr;
             if n_wait >= n_resume && isempty(name)
                 name = 'resume';  cs = 3;
                 out.event_log(end+1) = struct('type', 'resume', 't', lg.t(k), 'x', lg.x(k), ...
@@ -87,9 +94,10 @@ while true
     [drv, ds] = driver_model('step', p, drv, name);
     state = truck_kinematics(state, ds, p);
     if cs == 1 && drv.v <= 0 && drv.v_cmd <= 0 && ~lamp_fired(3)
-        % Standstill after the lateral stop: straighten about the near rear
-        % corner (A35). state.y is that corner, so the gap does not change.
-        state.psi = 0;  state.gamma = 0;  cs = 2;  n_wait = 0;
+        % Standstill after the lateral stop: start straightening about the near
+        % rear corner (A35), spread over the resume pause (A36). state.y is
+        % that corner, so the gap does not change.
+        psi_c = state.psi;  gam_c = state.gamma;  cs = 2;  n_wait = 0;
         out.corr = struct('t', k * p.sim.dt, 'x', state.x, 'y', state.y, ...
                           'psi_before', lg.psi(k), 'gamma_before', lg.gamma(k));
     end

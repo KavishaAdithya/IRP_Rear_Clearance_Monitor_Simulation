@@ -13,8 +13,8 @@ function e = o6_errors(out, p)
 %             end (A48). At an end the beam (2 deg) and the 40 ms window
 %             straddle the end, and the true gap at x_i jumps along the
 %             slanted rear face (up to 2.4 m): that is coverage (O5, S4e),
-%             not reading error. The N frames after the heading is
-%             straightened at rest (D16, A35) are also skipped.
+%             not reading error. (The straightening at rest is a
+%             1.2 s ramp since step 9.0, A35, so no frames are skipped.)
 %     n_over  estimates of all three kinds with |error| > 15 cm (R3)
 %     n       number of estimates compared
 lg = out.log;  M = out.mon;  t = lg.t(:);
@@ -34,12 +34,9 @@ filt = sumR ./ nV;  filt(nV == 0) = NaN;
 xi = p.rng.x(:)';  cps = cos(lg.psi(:));  b = p.o6.err_end_band;
 side = lg.y(:) + (xi - lg.x(:)) .* tan(lg.psi(:)) - p.site.wall_y;
 inside = (xi >= lg.x(:) + b) & (xi <= lg.x(:) + out.run.L * cps - b);
-% Skip the N frames after the heading is straightened at rest (D16, A35):
-% the side jumps up to (x_i - x_r) tan(psi) in one step, an idealisation,
-% and the 40 ms window needs N frames to catch up (A48).
-jump = [false; abs(diff(lg.psi(:))) > 1e-12];
-after = conv(double(jump), ones(N, 1));  after = after(1:K) > 0;
-side(~inside | repmat(after, 1, numel(xi))) = NaN;
+% The straightening at rest (D16, A35) is a 1.2 s ramp, so the side moves
+% at most about 1.3 mm per 10 ms step at L4 and needs no skip (A48).
+side(~inside) = NaN;
 eg = filt - side;
 eg = eg(isfinite(eg));
 e.rear = max([0; abs(er(isfinite(er)))]);
