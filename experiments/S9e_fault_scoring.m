@@ -39,11 +39,28 @@ rows = {};
 R1 = read_rows_csv(fullfile(res_dir, 'O7_runs_set1.csv'));
 R23 = read_rows_csv(fullfile(res_dir, 'O7_runs_sets23.csv'));
 R = [R1(:); R23(:)];
+% Set 3 from the fixed scorer: results/O7_runs_set3.csv, or else the plain
+% results/O7_runs.csv when it holds only the 160 set-3 rows (the file that
+% "o7_sets = 3; O7_fault_injection" writes).
 f3 = fullfile(res_dir, 'O7_runs_set3.csv');
 new3 = exist(f3, 'file') == 2;
+if ~new3
+    f3b = fullfile(res_dir, 'O7_runs.csv');
+    if exist(f3b, 'file') == 2
+        Rb = read_rows_csv(f3b);
+        if numel(Rb) == nt * p.o7.n_wake && all([Rb.set] == 3)
+            f3 = f3b;  new3 = true;
+        end
+    end
+end
 if new3
     R3 = read_rows_csv(f3);
     R = [R(~ismember([R.set], 3)); R3(:)];
+    fprintf('Set 3 read from %s\n', f3);
+else
+    fprintf('Set 3 NOT re-run with the fixed scorer: no results/O7_runs_set3.csv, and results/O7_runs.csv is\n');
+    fprintf('not a set-3-only file. Run "o7_sets = 3; O7_fault_injection" (delete results/O7_ckpt first).\n');
+    fprintf('Until then the two set-3 checks below fail on purpose.\n');
 end
 set_ = [R.set];  grp = [R.group];  sens = [R.sensors];
 det = [R.detected] == 1;  iso = [R.isolated] == 1;  ind = [R.indicated] == 1;
@@ -109,8 +126,9 @@ for g = 1:nt
             sum([R(m).clear_after_deg]), sum([R(m).contact]), sum([R(m).missed]));
     S(end+1) = s9e_row('main', [types{g} ' detection'], n, nd, rd);                  %#ok<SAGROW>
     S(end+1) = s9e_row('main', [types{g} ' isolation (of detected)'], nd, ni, ri);   %#ok<SAGROW>
-    S(end+1) = s9e_row('main', [types{g} ' degraded <= 300 ms (from ref)'], sum(sc), sum(okA), ...
-                  rule_of_three(sum(sc), sum(sc) - sum(okA), tgt_d));          %#ok<SAGROW>
+    ri3 = rule_of_three(sum(sc), sum(sc) - sum(okA), tgt_d);
+    ri3.pass = sum(okA) == sum(sc);   % Guide §6: "0 over the limit" in every fault run (no rate target)
+    S(end+1) = s9e_row('main', [types{g} ' degraded <= 300 ms (from ref)'], sum(sc), sum(okA), ri3); %#ok<SAGROW>
 end
 mA = set_ == 1;
 fprintf('   All 480: clear after degraded %d, contact %d (run with the stuck LiDAR, finding L1), missed %d, false %d\n', ...

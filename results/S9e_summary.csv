@@ -7,7 +7,7 @@ main,stuck isolation (of detected),16,12,4,75,48.4396,NOT shown
 main,stuck degraded <= 300 ms (from ref),15,0,15,0,100,NOT shown
 main,loss detection,60,60,0,100,4.87029,SHOWN
 main,loss isolation (of detected),60,60,0,100,4.87029,SHOWN
-main,loss degraded <= 300 ms (from ref),44,44,0,100,6.58188,NOT shown
+main,loss degraded <= 300 ms (from ref),44,44,0,100,6.58188,SHOWN
 main,drift detection,60,57,3,95,12.4187,NOT shown
 main,drift isolation (of detected),57,50,7,87.7193,21.8325,NOT shown
 main,drift degraded <= 300 ms (from ref),38,8,30,21.0526,89.0693,NOT shown
@@ -19,7 +19,7 @@ main,point_loss isolation (of detected),54,54,0,100,5.39658,SHOWN
 main,point_loss degraded <= 300 ms (from ref),54,51,3,94.4444,13.7374,NOT shown
 main,disconnect detection,60,60,0,100,4.87029,SHOWN
 main,disconnect isolation (of detected),60,60,0,100,4.87029,SHOWN
-main,disconnect degraded <= 300 ms (from ref),44,44,0,100,6.58188,NOT shown
+main,disconnect degraded <= 300 ms (from ref),44,44,0,100,6.58188,SHOWN
 main,simultaneous detection,60,59,1,98.3333,7.664,NOT shown
 main,simultaneous isolation (of detected),59,28,31,47.4576,63.7874,NOT shown
 main,simultaneous degraded <= 300 ms (from ref),43,30,13,69.7674,43.7115,NOT shown
