@@ -14,6 +14,8 @@
 %   Findings from the 9e probes (Octave surrogates, user decision 2026-12-18:
 %   reported, design NOT changed) are printed as numbered limitations.
 %   Inputs (save the MATLAB outputs under these names first):
+%     results/O7_runs.csv         preferred: a full O7 run (all 880 rows, sets
+%                                 1-3 in one call); otherwise the split files:
 %     results/O7_runs_set1.csv    set 1, 8 types x 60     (o7_sets = 1)
 %     results/O7_runs_sets23.csv  sets 2 and 3            (o7_sets = [2 3])
 %     results/O7_runs_set3.csv    optional: set 3 re-run after the 9e scorer
@@ -36,6 +38,19 @@ lim = p.lat.fault_max;  tgt_d = 1 - p.flt.detect_target;  tgt_i = 1 - p.flt.isol
 yes = @(c) double(logical(c));
 rows = {};
 
+% Source 1 (preferred): a full O7 run, results/O7_runs.csv with all 880 rows
+% (sets 1-3 in one call, as run_pending does). Source 2: the committed split
+% files (set 1, sets 2+3, and the set 3 re-run below).
+n_all = nt * p.o7.n_per_type + nbs * p.o7.n_bias + nt * p.o7.n_wake;
+f_all = fullfile(res_dir, 'O7_runs.csv');  full = false;  new3 = false;
+if exist(f_all, 'file') == 2
+    Ra = read_rows_csv(f_all);
+    full = numel(Ra) == n_all && all(ismember(1:3, [Ra.set]));
+end
+if full
+    R = Ra(:);
+    fprintf('All 880 O7 runs read from %s (full run, fixed scorer)\n', f_all);
+else
 R1 = read_rows_csv(fullfile(res_dir, 'O7_runs_set1.csv'));
 R23 = read_rows_csv(fullfile(res_dir, 'O7_runs_sets23.csv'));
 R = [R1(:); R23(:)];
@@ -62,6 +77,8 @@ else
     fprintf('not a set-3-only file. Run "o7_sets = 3; O7_fault_injection" (delete results/O7_ckpt first).\n');
     fprintf('Until then the two set-3 checks below fail on purpose.\n');
 end
+end
+new3 = new3 || full;
 set_ = [R.set];  grp = [R.group];  sens = [R.sensors];
 det = [R.detected] == 1;  iso = [R.isolated] == 1;  ind = [R.indicated] == 1;
 msk = [R.masked] == 1;  tdet = [R.t_detect];  tind = [R.t_indicate];
@@ -81,9 +98,9 @@ for g = 1:nt
     m = set_ == 1 & grp == g;
     c_det(g) = sum(det(m));  c_iso(g) = sum(iso(m));  c_deg(g) = sum(ind(m) & tind(m) <= lim + 1e-9);
 end
-rows(end+1, :) = {'A  set 1 detected per type = MATLAB output', 0, sum(abs(c_det - ex_det)), 0};
-rows(end+1, :) = {'A  set 1 isolated per type = MATLAB output', 0, sum(abs(c_iso - ex_iso)), 0};
-rows(end+1, :) = {'A  set 1 degraded <= 300 ms per type = MATLAB output', 0, sum(abs(c_deg - ex_deg)), 0};
+rows(end+1, :) = {'A  set 1 detected per type = MATLAB run 2026-12-18', 0, sum(abs(c_det - ex_det)), 0};
+rows(end+1, :) = {'A  set 1 isolated per type = MATLAB run 2026-12-18', 0, sum(abs(c_iso - ex_iso)), 0};
+rows(end+1, :) = {'A  set 1 deg <= 300 ms per type = MATLAB run 2026-12-18', 0, sum(abs(c_deg - ex_deg)), 0};
 c_bs = zeros(1, nbs);
 for g = 1:nbs, c_bs(g) = sum(det(set_ == 2 & grp == g)); end
 rows(end+1, :) = {'A  bias sweep detected = 20/56/60/60 (MATLAB)', 0, sum(abs(c_bs - [20 56 60 60])), 0};
