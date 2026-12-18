@@ -45,6 +45,17 @@ else
 end
 % (angle measured from +y, i.e. straight out from the wall)
 
+% Step 10 (O8, A73): a worker in the gap returns light like a target.
+[ws, ~] = env_worker_segs(p);
+if ~isempty(ws)
+    segs = [segs; ws];  is_cont = [is_cont(:); true(size(ws, 1), 1)];
+end
+% Step 10 (O8): rain/fog loss per metre (A69), fouled windows (A70), multipath (A71).
+k_att = 0;  foul = ones(1, n);  mp = 0;
+if isfield(p, 'env')
+    k_att = p.env.atten_db / p.lid.needed_reach;  foul = p.env.rng_foul;  mp = p.env.rng_mp_prob;
+end
+
 % Unit normal of every segment, for the incidence angle.
 e = segs(:, 3:4) - segs(:, 1:2);
 nrm = [-e(:, 2), e(:, 1)] ./ sqrt(sum(e.^2, 2));
@@ -62,11 +73,16 @@ for i = 1:n
     s = zeros(K, 1);
     cos_inc = abs(sum(dirs(hit, :) .* nrm(id(hit), :), 2));
     s(hit) = sr.paint_refl * cos_inc ./ r(hit).^2;
+    if ~isempty(ws)                      % worker segments: own reflectivity (A73)
+        iw = hit;  iw(hit) = id(hit) > numel(is_cont) - size(ws, 1);
+        s(iw) = p.env.worker(4) * abs(sum(dirs(iw, :) .* nrm(id(iw), :), 2)) ./ r(iw).^2;
+    end
+    if k_att > 0, s(hit) = s(hit) .* 10 .^ (-k_att * r(hit) / 10); end
 
     % Spot signal = mean over ALL rays: rays that miss add zero. So a spot that
     % only half covers the container gives about half the signal. This is how
     % the manual's rule "the target must fully cover the spot" (§3.4) enters.
-    A = p.rng.amp_floor * mean(s) / p.rng.sig_ref;
+    A = p.rng.amp_floor * mean(s) / p.rng.sig_ref * foul(i);
     rd.amp(i) = A;
     if A < p.rng.amp_floor
         rd.status(i) = ST_WEAK;          % sensor outputs a dummy distance: invalid
@@ -90,6 +106,10 @@ for i = 1:n
             e_rand = p.rng.sigma * randn;
         end
         r_meas = r_meas + e_rand;
+    end
+    if mp > 0 && rand < mp               % step 10 (O8): multipath shift (A71)
+        mg = p.env.rng_mp_mag;
+        r_meas = r_meas + (2 * (rand < 0.5) - 1) * (mg(1) + rand * (mg(2) - mg(1)));
     end
 
     % The sensor applies its own distance limit to what it measured, not to

@@ -67,10 +67,21 @@ end
 
 r_all = NaN(N, 1);
 on_cont = false(N, 1);                       % which samples hit the container
+% Step 10 (O8) hooks, neutral by default: worker (A73), rain/fog (A69),
+% container-side loss (A71), heading error (A72).
+[ws, wr] = env_worker_segs(p);
+k_att = 0;  side_loss = 0;  yaw_err = 0;
+if isfield(p, 'env')
+    k_att = p.env.atten_db / p.lid.needed_reach;  side_loss = p.env.lid_side_loss;
+    yaw_err = deg2rad(p.env.lid_yaw_deg);
+end
 for j = 1:ns
     idx = find(slot == j);
     if isempty(idx), continue; end
     [segs, is_cont, refl] = scene_segments(G(j), bay, true, sr.paint_refl);
+    if ~isempty(ws)
+        segs = [segs; ws];  is_cont = [is_cont(:); false(size(ws, 1), 1)];  refl = [refl(:); wr];
+    end
     % Unit normal of every segment, for the incidence angle.
     e = segs(:, 3:4) - segs(:, 1:2);
     nrm = [-e(:, 2), e(:, 1)] ./ sqrt(sum(e.^2, 2));
@@ -85,7 +96,15 @@ for j = 1:ns
     s = zeros(numel(idx), 1);
     cos_inc = abs(sum(d(hit, :) .* nrm(id(hit), :), 2));
     s(hit) = refl(id(hit)) .* cos_inc ./ r(hit).^2;
+    if k_att > 0, s(hit) = s(hit) .* 10 .^ (-k_att * r(hit) / 10); end
     ok = hit & s >= p.lid.sig_ref & r >= p.lid.range_min;
+    if side_loss > 0
+        % Flat container side (A71): returns from every container edge except
+        % the rear face (the edge with the smallest mean x) may be lost.
+        ic = find(is_cont);  [~, kr] = min(segs(ic, 1) + segs(ic, 3));  rear_id = ic(kr);
+        sd = ok;  sd(ok) = is_cont(id(ok)) & id(ok) ~= rear_id;
+        ok(sd) = rand(nnz(sd), 1) >= side_loss;
+    end
     r(~ok) = NaN;
     r_all(idx) = r;
     oc = false(numel(idx), 1);
@@ -119,5 +138,12 @@ end
 
 sc.range = r_all';
 sc.valid = ~isnan(sc.range);
+if yaw_err ~= 0
+    % Knocked bracket (A72): the rays went out at the true angles, but the
+    % scanner reports every angle turned by the heading error.
+    sc.angle = sc.angle + yaw_err;
+    sc.ang_off = sc.ang_off + yaw_err;   % the monitor rebuilds angles from the grid + ang_off
+    dirs = [cos(sc.angle(:)), sin(sc.angle(:))];
+end
 sc.xy = o + sc.range(sc.valid)' .* dirs(sc.valid, :);
 end

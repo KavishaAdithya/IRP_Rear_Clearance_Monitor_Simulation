@@ -1,0 +1,30 @@
+group,item,n,ok,fail,pct,bound95,verdict
+main,bias detection,60,55,5,91.6667,16.7263,NOT shown
+main,bias isolation (of detected),55,51,4,92.7273,15.8747,NOT shown
+main,bias degraded <= 300 ms (from ref),39,32,7,82.0513,31.0841,NOT shown
+main,stuck detection,60,16,44,26.6667,82.5021,NOT shown
+main,stuck isolation (of detected),16,12,4,75,48.4396,NOT shown
+main,stuck degraded <= 300 ms (from ref),15,0,15,0,100,NOT shown
+main,loss detection,60,60,0,100,4.87029,SHOWN
+main,loss isolation (of detected),60,60,0,100,4.87029,SHOWN
+main,loss degraded <= 300 ms (from ref),44,44,0,100,6.58188,NOT shown
+main,drift detection,60,57,3,95,12.4187,NOT shown
+main,drift isolation (of detected),57,50,7,87.7193,21.8325,NOT shown
+main,drift degraded <= 300 ms (from ref),38,8,30,21.0526,89.0693,NOT shown
+main,outliers detection,60,57,3,95,12.4187,NOT shown
+main,outliers isolation (of detected),57,42,15,73.6842,37.5913,NOT shown
+main,outliers degraded <= 300 ms (from ref),40,6,34,15,93.2599,NOT shown
+main,point_loss detection,60,54,6,90,18.7857,NOT shown
+main,point_loss isolation (of detected),54,54,0,100,5.39658,SHOWN
+main,point_loss degraded <= 300 ms (from ref),54,51,3,94.4444,13.7374,NOT shown
+main,disconnect detection,60,60,0,100,4.87029,SHOWN
+main,disconnect isolation (of detected),60,60,0,100,4.87029,SHOWN
+main,disconnect degraded <= 300 ms (from ref),44,44,0,100,6.58188,NOT shown
+main,simultaneous detection,60,59,1,98.3333,7.664,NOT shown
+main,simultaneous isolation (of detected),59,28,31,47.4576,63.7874,NOT shown
+main,simultaneous degraded <= 300 ms (from ref),43,30,13,69.7674,43.7115,NOT shown
+bias>=10,bias >= 10 cm detection (sets 1+2),300,251,49,83.6667,20.2567,NOT shown
+bias sweep,bias 10 cm detection,60,20,40,33.3333,76.6963,NOT shown
+bias sweep,bias 15 cm detection,60,56,4,93.3333,14.6097,NOT shown
+bias sweep,bias 20 cm detection,60,60,0,100,4.87029,SHOWN
+bias sweep,bias 30 cm detection,60,60,0,100,4.87029,SHOWN

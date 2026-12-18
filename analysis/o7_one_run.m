@@ -92,7 +92,10 @@ switch type
 end
 t_det = NaN;  if det, t_det = tdet - t_ref; end
 if set == 3                                   % wake: caught before the sensor first sees the
-    t_det = max(0, t_det);  t_ind = max(0, t_ind);   % container = caught before it mattered (0)
+    % container = caught before it mattered (0). Keep NaN (never detected /
+    % never shown): max(0, NaN) is 0 in MATLAB and Octave (step 9e fix).
+    if ~isnan(t_det), t_det = max(0, t_det); end
+    if ~isnan(t_ind), t_ind = max(0, t_ind); end
 end
 row = struct('set', set, 'group', group, 'j', j, 'seed', s_run, 'type', type, ...
     'sensors', sum(fs .* 10 .^ (numel(fs) - 1:-1:0)), 'n_faulty', numel(fs), 'size', sz, ...

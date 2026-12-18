@@ -13,7 +13,7 @@ function p = default_params()
 %       Yaw angles are positive anticlockwise seen from above.
 
 p = struct();
-p.version = 'CA4-params-v8 (2026-12-17)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21); v5: fault injection (A50-A56); v6: fault layers (A57-A63, D22); v7: O7 fault runs (A64-A67); v8: front-end band (A59)
+p.version = 'CA4-params-v9 (2026-12-18)';   % v3: step 9.0 fixes (D20: A31, A33, A49); v4: A35 ramp (D21); v5: fault injection (A50-A56); v6: fault layers (A57-A63, D22); v7: O7 fault runs (A64-A67); v8: front-end band (A59); v9: O8 stress hooks (A68-A74, D23), all neutral by default
                                             % v2: step 7 (A39-A44, D19) before the batches
 
 
@@ -463,6 +463,33 @@ p.o7.t_hold        = 2.0;                 % s  run goes on at standstill after t
 p.o7.onset_margin  = 1.0;                 % s  onset at least this long before the healthy run ends. A66
 p.o7.quick_n       = [2, 1, 1];           % quick test: runs per type / per bias size / per wake type
 
+% ---------------------------------------------------------------------------
+% Step 10 (O8): operating-condition stress hooks. All neutral by default, so
+% every earlier result is unchanged; a stress run switches one on (D23).
+% Draws happen only when a hook is on, so the healthy random stream is kept.
+p.env.atten_db      = 0;            % dB two-way signal loss over the 16.3 m LiDAR reach, both sensors (rain/fog). ASSUMPTION A69
+p.env.rng_foul      = ones(1, 4);   %    signal factor per ranger window (fouled window < 1).              ASSUMPTION A70
+p.env.rng_mp_prob   = 0;            %    share of ranger frames moved by multipath (all rangers).         ASSUMPTION A71
+p.env.rng_mp_mag    = [0.30, 1.50]; % m  multipath shift, uniform, random sign (as A53).                  ASSUMPTION A71
+p.env.lid_side_loss = 0;            %    share of LiDAR returns lost on the container side (flat side).   ASSUMPTION A71
+p.env.lid_yaw_deg   = 0;            % deg LiDAR heading error (knocked bracket; O8 only, overrides A25). ASSUMPTION A72
+p.env.worker        = [];           % [x y size refl] person in the bay (plan square), [] = none.        ASSUMPTION A73
+p.env.ignore_caution = false;       %    driver does not slow at caution, still stops at stop/degraded.  ASSUMPTION A74
+% O8 batch (D23): one condition per cell, severities swept to the breaking
+% point, 60 runs per cell on the first 60 O6 seeds (paired with 9c).
+p.o8.n_runs      = 60;
+p.o8.n_worker    = 20;
+p.o8.paint       = [0.08, 0.05, 0.03];        % container paint reflectivity.            ASSUMPTION A68
+p.o8.atten_db    = [1, 3, 6, 10];             % dB over 16.3 m.                           ASSUMPTION A69
+p.o8.foul        = [0.5, 0.25, 0.1];          % ranger window signal factor.             ASSUMPTION A70
+p.o8.rng_mp      = [0.01, 0.05, 0.20];        % ranger multipath frame share.            ASSUMPTION A71
+p.o8.lid_side    = [0.25, 0.50, 0.90];        % LiDAR side-return loss.                   ASSUMPTION A71
+p.o8.yaw_deg     = [0.25, 0.5, 1.0, 2.0];     % LiDAR heading error.                     ASSUMPTION A72
+p.o8.worker      = [3.5, 0.25, 0.40, 0.50; ...  % in the lateral gap, in front of L2
+                    0.6, 1.50, 0.40, 0.50];     % in the rear gap, between platform and container. A73
+p.o8.speed_kmh   = [4.0, 6.0];                % overspeed approach, uniform.              ASSUMPTION A74
+p.o8.quick_n     = 2;                         % quick test: runs per cell
+
 %  11. O1 VALIDATION TARGETS
 
 p.val.f                 = 0.125;     
@@ -565,6 +592,13 @@ p.assumptions = {
  'A65','o7.n_wake',                    '20 per type', 'Faults present at wake (D21, separate set): the fault starts at t = 0, before the monitor has seen anything (sizes as A50-A56). 20 runs per type: reported, not judged (CA2 §7.6 targets are about faults in use).';
  'A66','o7.t_hold, onset window',      '2 s hold; onset in the healthy run''s seen window, >= 1 s before its end', 'Onset (D21): each fault run is first run healthy with the same seed (identical up to the onset, S9a). The onset is uniform over the steps where the faulty sensor sees the container in that healthy run (ranger: valid reading; LiDAR: rear face found), ending 1 s (drift: 1 s + time to reach 10 cm) before the healthy run ends. Both runs go on 2 s at standstill after the final stop, so a sensor that only sees the container at the end (L1) still has time. Simultaneous faults: both sensors must see it; the pair is redrawn (10 tries) otherwise. If no window exists the onset is uniform over the run and the run is flagged (onset_unseen).';
  'A67','O7 scoring',                   'detection, isolation, indication', 'Per fault run (9d/9e): reference time = onset (drift: when the offset reaches 10 cm; present at wake: when the faulty sensor first sees the container in the healthy run; a fault caught earlier counts 0, caught before it could matter). Detected = a sensor excluded or a disagreement not isolated after the reference time (onset; drift: when the offset reaches 10 cm). Correctly isolated = the excluded sensors are exactly the faulty ones (unisolated = detected, not isolated). Indication = first degraded on the lamp after the reference time (R4: <= 300 ms). Clear while degraded = green after the first degraded. Masked = detected while the rear stop (red 2 Hz) is already on and stays on, so degraded never shows (D17 puts the rear stop above it; the driver is already told to stop). A fault the monitor never catches is also scored for harm: contact, and missed warnings (score_run).';
+ 'A68','o8.paint',                     '8, 5, 3 %',  'Dark-paint stress (O8): container paint below the 12 % CA2 minimum (§6.5, A18). By the A12 signal model a ranger at its 1.7 m needed reach still sees 4.6 % paint square-on; the LiDAR needs 12 % for 16.3 m. The LiDAR model is optimistic below 10 % (A19), so these results are a sensitivity, not evidence (Guide §9 limitation).';
+ 'A69','env.atten_db, o8.atten_db',    '1, 3, 6, 10 dB over 16.3 m', 'Rain and fog (O8) as one knob: a two-way signal loss growing linearly in dB with range, k = dB / 16.3 m, applied to both sensors (factor 10^(-k r / 10)). No eligible evidence gives rain or fog loss for these sensors (CA2 risk register, Guide §9), so the two cannot be told apart and the values only bracket the break point. Swept until something fails (D23).';
+ 'A70','env.rng_foul, o8.foul',        '0.5, 0.25, 0.1', 'Fouled ranger window (O8): the return signal of one ranger is multiplied by this factor (dust, mud, film on the window). The ranger is chosen by run number (L1-L4 in turn), so no random draw is added.';
+ 'A71','env.rng_mp_*, env.lid_side_loss', 'ranger 1, 5, 20 % of frames; LiDAR side 25, 50, 90 %', 'Multipath off the wall and a flat container side (O8). Ranger: a share of frames is moved by 30-150 cm, either sign, on every ranger (same size as the A53 outlier fault, but on all rangers and as weather/site, not a sensor fault). LiDAR: a share of the returns from the container sides (all container edges except the rear face) is lost, as a flat, glossy side reflects the beam away.';
+ 'A72','env.lid_yaw_deg, o8.yaw_deg',  '0.25, 0.5, 1, 2 deg', 'Knocked LiDAR bracket (O8 only): the scanner turns by this angle, so every reported angle is off by it. Overrides A25 (no heading error) for this stress case only (D23). By hand 0.5 deg moves a point at 15 m by 13 cm, so R3 (15 cm) should fail near 0.5 deg at the far end.';
+ 'A73','env.worker, o8.worker',        '0.4 m square, 50 % reflectivity', 'Worker in the gap (O8): a person as a 0.4 m plan square (shoulder width), reflectivity 50 % (clothing; no CA2 value), standing still in the lateral gap in front of L2 or in the rear gap 0.6 m from the platform. Seen by both sensors. A behaviour check (D23): the lamp and the layers are reported, not scored for R5/R8 (A24); contact with the person is not modelled.';
+ 'A74','o8.speed_kmh, env.ignore_caution', '4-6 km/h; no slowing at caution', 'Driver stress (O8): (a) overspeed, approach speed uniform 4-6 km/h with the normal driver (A39); (b) no slowing, approach speed as O6 (A45) but the driver ignores every caution and still stops at stop or degraded. Above 4 km/h is outside R1, so (a) is reported, not judged (as A40).';
 };
 
 % Site facts and design decisions (not assumptions). Record in the CA4 report.
@@ -591,6 +625,7 @@ p.decisions = {
  'D20', 'Step 9.0 fixes after the first O6 MATLAB run (user decision, 2026-12-17). (1) Start-up: the first LiDAR scan that sees the rear face sets every LiDAR flag; changes after that need 2 scans (A33; refines D10). Cause: O6 run 139, the only failure, a lamp dark for 0.75 s (missed lateral caution, R8). (2) Rear-face growing tolerance 3.5 -> 5 cm (A31). Cause: corner readings up to 106 cm high in 64 of 600 runs (R3 read-out); Layer 3 (step 9) predicts ranger gaps from this corner. (3) Switch-off hold 1 s for every warning, switching on undelayed (A49). Cause: 333 chatter events in 75 runs (D16 straightened trucks parked inside the 5 cm band). (4) Overhang above the D9 0.20 m limit in 66 of 600 runs (up to 0.236 m) is reported, not changed: overhang = docked gap - 0.302 m, so D9 leaves 2 mm above the 0.5 m target, and a lateral stop up to 3.8 cm early (inside R3) docks the straightened truck wide. A point for S1/S4 (forklift clearance), not a monitor fault. The first O6 result (1 missed in 600, R8 not shown) is reported as found, with these fixes and the re-run.';
  'D21', 'Step 9 set-up (user decision, 2026-12-17, recommended options). (1) The D16 straightening at rest is spread over the 1.2 s resume pause as a linear ramp (A35), so no one-step heading jump reaches the Layer 2/3 checks; S5d and O6 re-run. (2) Start-up degraded rule: degraded if a ranger has seen the container for a set time and the lamp has not started (Layer 1, CA2 §6.5/§7.1; time logged as an assumption when built). (3) Fault runs are separate from the Monte Carlo: the 600 O6 runs stay fault-free; a healthy re-run of the same 600 seeds with Layers 1-4 on counts false faults and gives the final R5/R8; O6 is reported as warning logic only. (4) Each of the 8 CA2 §7.6 fault types gets its own 60 runs, one fault injected per run, own seed block; onset at a random time while the faulty sensor sees the container; faults present at wake-up and the bias-size sweep are separate sets.';
  'D22', 'Step 9b set-up (user decision, 2026-12-17, recommended options). (1) A confirmed sensor fault latches until the next wake: degraded stays on for the rest of the manoeuvre, even if the sensor recovers (CA2 silent; a fault needs a person to look at it). (2) Layer 3 adds a coverage check (A60): a ranger reading a container more than 0.3 m past the LiDAR rear corner disagrees; this catches a frozen LiDAR, which caused rear contact in S9a. (3) The Layer 4 limit is calibrated on a separate block of healthy seeds (A63), fixed before any fault run.';
+ 'D23', 'Step 10 (O8) set-up (user decision, 2026-12-18, recommended options). (1) Each stress condition is swept in severity until a requirement breaks, since CA2 gives no weather or site values; the break point is the result. (2) 60 runs per severity on the first 60 O6 seeds, layers on, so every stress run is paired with its healthy 9c run. (3) The knocked-bracket case overrides A25 (no LiDAR heading error) for O8 only. (4) Worker in the gap is a behaviour check, not scored for R5/R8. (5) Night and low supply voltage at L4 are not simulated (user, 2026-12-18): night has no sensor effect in the datasheets (the ranges are given at 0 klux) and low supply is a design analysis (CA2 §6.8); both are stated in the report. Design not changed after O7 (user, 2026-12-18): O7 findings are reported, not fixed.';
 };
 
 

@@ -15,8 +15,10 @@ function [name, lf] = lamp_to_event(lamp, lf, p)
 %   - any stop also counts as the caution; each event is sent once; a lamp
 %     going back to clear changes nothing (R1.2)
 %   - lamp dark (OFF, start-up) changes nothing: approach speed kept (D15)
+%   - p.env.ignore_caution (O8 stress, A74): cautions are never acted on
 if numel(lf) < 3, lf(3) = false; end
 LP = p.lamp;  name = '';
+if isfield(p, 'env') && p.env.ignore_caution, lf(1) = true; end   % O8 (A74): no slowing at caution
 if lf(3), return; end                                    % final stop already sent
 final = any(lamp == [LP.REAR_STOP, LP.DEGRADED]);
 latst = lamp == LP.LAT_STOP;
