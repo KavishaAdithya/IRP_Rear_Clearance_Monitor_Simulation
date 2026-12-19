@@ -32,7 +32,7 @@ function [mon, wo] = warning_logic(mon, t, rng_gap, scan, p, fi)
 %     no ranger gap and no LiDAR corner. Either -> degraded (R4), never clear.
 %   - Delays (A32): ranger flags 30 ms, LiDAR flags 70 ms, "missing" 20 ms.
 %   - Lamp OFF until both gaps are first known (A33); priority D10 as
-%     changed by D17 (p.lamp.priority).
+%     changed by D17 and D24 (p.lamp.priority).
 %   - Faults (step 9b, CA2 §7.5): a confirmed fault shows degraded after the
 %     20 ms lamp delay (Table 14), also before the lamp has started; an
 %     excluded LiDAR clears its flags at once (rear gap unknown). Start-up

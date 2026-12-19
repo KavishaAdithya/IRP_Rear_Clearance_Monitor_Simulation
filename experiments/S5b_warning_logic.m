@@ -93,6 +93,21 @@ rows(end+1, :) = {'A  rear + lateral caution -> rear caution', LP.REAR_CAUTION, 
 % D17: degraded ranks above lateral stop (rear face lost, ranger 0.4 m).
 s = base_s;  s(201:end, 1) = NaN;  r = base_r;  r(:, 1) = 0.4;  la = s5b_feed(r, s, p);
 rows(end+1, :) = {'A  lateral stop + degraded -> degraded (D17)', LP.DEGRADED, la(end), 0};
+% D24: degraded ranks above rear stop too. Rear face at 0.9 m (rear stop);
+%     a confirmed sensor fault from step 201 (fault input fi.deg, as from
+%     fault_layers, CA2 §7.5) -> degraded after the 20 ms lamp delay, step 203.
+s = base_s;  s(:, 1) = 0.9;  mon = monitor_init(p);  la = NaN(K, 1);
+for k = 1:K
+    sc = [];
+    if mod(k, p.sim.lid_every) == 0
+        sc = struct('lid_ok', true, 'rear_gap', s(k, 1), 'corner_gap', s(k, 2));
+    end
+    fi = struct('deg', k >= 201, 'lid_excl', false);
+    [mon, wo] = warning_logic(mon, (k - 1) * dt, base_r(k, :), sc, p, fi);
+    la(k) = wo.lamp;
+end
+rows(end+1, :) = {'A  rear stop before the fault', LP.REAR_STOP, la(200), 0};
+rows(end+1, :) = {'A  rear stop + fault: degraded at step 203 (D24)', 203, find(la == LP.DEGRADED, 1), 0};
 
 % A6: rear face lost after the scan at step 200 (rangers still read).
 %     Missing at 200 + 0.2 s = step 220; lamp degraded at 222 (+20 ms, Table 14):

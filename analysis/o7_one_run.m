@@ -79,7 +79,8 @@ if det
     kt = find(t >= tdet - 1e-9, 1);
     % Detected, but degraded not shown because the rear stop (red 2 Hz) is
     % already on: D17 puts the rear stop above degraded; the driver is
-    % already told to stop. Reported separately (A67).
+    % already told to stop. Reported separately (A67). Under D24 (degraded
+    % above rear stop) this cannot happen: masked stays 0.
     masked = double(isempty(kd) && all(L.lamp(kt:end) == LP.REAR_STOP));
 end
 s = score_run(out, p);

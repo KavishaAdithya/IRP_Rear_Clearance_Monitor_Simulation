@@ -100,7 +100,18 @@ for g = 1:nt
 end
 rows(end+1, :) = {'A  set 1 detected per type = MATLAB run 2026-12-18', 0, sum(abs(c_det - ex_det)), 0};
 rows(end+1, :) = {'A  set 1 isolated per type = MATLAB run 2026-12-18', 0, sum(abs(c_iso - ex_iso)), 0};
-rows(end+1, :) = {'A  set 1 deg <= 300 ms per type = MATLAB run 2026-12-18', 0, sum(abs(c_deg - ex_deg)), 0};
+d24 = p.lamp.priority(1) == p.lamp.DEGRADED;   % D24: degraded above rear stop
+if ~d24
+    rows(end+1, :) = {'A  set 1 deg <= 300 ms per type = MATLAB run 2026-12-18', 0, sum(abs(c_deg - ex_deg)), 0};
+else
+    % D24 changes only the lamp, not the motion: detection and isolation must
+    % still match the D17 run; degraded is never hidden, so masked = 0, and
+    % at least as many runs show degraded within 300 ms.
+    rows(end+1, :) = {'A  D24: no run masked by the rear stop', 0, sum(msk), 0};
+    rows(end+1, :) = {'A  D24: deg <= 300 ms per type >= D17 run', 0, sum(c_deg < ex_deg), 0};
+    fprintf('D24 (degraded above rear stop): deg <= 300 ms per type now [%s], D17 run [%s]\n', ...
+        num2str(c_deg), num2str(ex_deg));
+end
 c_bs = zeros(1, nbs);
 for g = 1:nbs, c_bs(g) = sum(det(set_ == 2 & grp == g)); end
 rows(end+1, :) = {'A  bias sweep detected = 20/56/60/60 (MATLAB)', 0, sum(abs(c_bs - [20 56 60 60])), 0};
@@ -152,6 +163,7 @@ fprintf('   All 480: clear after degraded %d, contact %d (run with the stuck LiD
         sum([R(mA).clear_after_deg]), sum([R(mA).contact]), sum([R(mA).missed]), sum([R(mA).false]));
 fprintf('   masked = detected while the rear stop (red 2 Hz) is on and stays on: D17 keeps the rear stop above degraded,\n');
 fprintf('   so the driver is already told to stop; these runs are not scored for the 300 ms indication.\n');
+if d24, fprintf('   D24 (degraded above rear stop): degraded is never hidden, so masked must be 0.\n'); end
 
 %% C. Bias >= 10 cm (the CA2 detection target) and the bias-size sweep
 fprintf('\nC1 CA2 target "detect >= 95 %% of bias faults of 10 cm or more" (set 1 bias, 10-30 cm drawn, + set 2)\n');

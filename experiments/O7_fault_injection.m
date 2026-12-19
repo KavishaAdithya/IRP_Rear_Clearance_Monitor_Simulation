@@ -116,7 +116,7 @@ for g = 1:nt
     print_group(R(m), types{g}, lim);
 end
 fprintf('\n   detected = sensor excluded or disagreement not isolated; isolated = exactly the faulty sensors excluded;\n');
-fprintf('   deg<=0.3s = degraded shown within 300 ms of the reference (R4); masked = rear stop already on (D17);\n');
+fprintf('   deg<=0.3s = degraded shown within 300 ms of the reference (R4); masked = rear stop already on (D17; 0 under D24);\n');
 fprintf('   clear = green after degraded (R4: never); cont = contact; missed = missed warnings (score_run).\n');
 fprintf('   False faults before onset: %d runs.  Batch time %.0f s.\n', sum([R.pre_false] > 0), tB);
 

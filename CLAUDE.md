@@ -12,7 +12,7 @@ Concept F, from CA2:
 - A Raspberry Pi controller with four fault-detection layers.
 - A 3-colour lamp that tells the driver what to do.
 
-Repo: `KavishaAdithya/IRP_Rear_Clearance_Monitor_Simulation` (private, push access available). Use branch `step4_realistic_sensors` (off `dev`). Ignore `Realistic_Sensors_v0.1` except as context. The remote prints a harmless "repository moved" notice.
+Repo: `KavishaAdithya/IRP_Rear_Clearance_Monitor_Simulation` (private, push access available). Use branch `step4_realistic_sensors` (off `dev`). Branch `d24_degraded_over_rear_stop` (off it, 2026-12-19) holds the D24 lamp-priority swap only. Ignore `Realistic_Sensors_v0.1` except as context. The remote prints a harmless "repository moved" notice.
 
 ## 2. Source documents (Project "IRP - Kaveesha")
 
@@ -39,7 +39,7 @@ Project instruction: ignore any doc that is not a CA submission.
 1. Use only numbers from CA2 or Guide section 9 decisions. Do not invent parameters. Flag a missing one as an assumption (A##) and log it in `p.assumptions`.
 2. Simulated rain, night and flat-wall behaviour are assumptions, not evidence.
 3. The monitor must see only sensor readings, never the true gaps.
-4. Every assumption goes in `p.assumptions` (A1-A4, A6-A74; there is no A5). Every decision goes in `p.decisions` (D1-D23). Both live in `parameters/default_params.m`.
+4. Every assumption goes in `p.assumptions` (A1-A4, A6-A74; there is no A5). Every decision goes in `p.decisions` (D1-D24; D24 only on branch d24_degraded_over_rear_stop). Both live in `parameters/default_params.m`.
 
 ## 5. Binding user decisions
 
@@ -63,6 +63,7 @@ Project instruction: ignore any doc that is not a CA submission.
 - D15: during the dark lamp at start-up the driver keeps the approach speed.
 - D16 (step 5d): lateral stop = stop, straighten, resume. On the first lateral stop (red steady) the driver stops; at standstill psi and gamma ramp linearly to 0 over the 1.2 s pause about the near rear corner, gap unchanged (A35, ramp since D21); after 1.2 s (A36) he reverses at crawl (speed-up 5 m/s^2, A37) under the steady red (A34, to clear with S4/supervisor). Only rear stop (red 2 Hz) or degraded ends the run. One correction per run. Start y0 drawn uniform from `start_y0_range` (A38): 0.5 m to 0.502 + about 15.5 f. Docked gap = outcome, about 0.5 - f x 0.647 (0.42-0.50 m). `p.drv.lat_stop_rule = 'correct'`; S5c sets `'halt'` (5c behaviour).
 - D17: lamp priority rear stop > degraded > lateral stop > rear caution > lateral caution > clear (a fault must not hide behind the steady red the truck now reverses under).
+- D24 (branch `d24_degraded_over_rear_stop` only, user 2026-12-19): degraded > rear stop > lateral stop > ... (both mean stop, D12, so motion is unchanged). Removes O7 masking (about 16 runs per type) and the A49-hold delay after a LiDAR exclusion (L2, 10 runs). Cost: at the dock a fault replaces red 2 Hz with amber/red 1 Hz; to confirm with S1/S4. S5b adds 2 checks; S9e on this branch checks masked = 0 and deg <= 300 ms >= the D17 run instead of equality (detected/isolated must still equal). Needs an O7 re-run in MATLAB (delete results/O7_ckpt), then S9e, S9b; O6/O8/O2b unaffected in healthy runs.
 - D18 (step 6): R1/R2 latency from the MEASURED crossing (first of the 2 confirming LiDAR scans, or the first ranger filtered reading below), to the first step the lamp covers; <= 0.5 s, separate from the grey zone. True-crossing latency and overshoot reported. Degraded covers all warnings in scoring. Contact = rear or lateral gap 0 (run ends on side contact too).
 - Start-range lower limit stays 0.5 m (user, 2026-12-16): starts just above it reach the stop at approach speed (CA2 Table 10 4 km/h row); reported.
 - CA2 Table 09: amber steady = lateral caution, amber 2 Hz = rear caution, red steady = lateral stop, red 2 Hz = rear stop, amber/red 1 Hz = degraded.
